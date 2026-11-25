@@ -1,18 +1,13 @@
-# Nib
+# Pint
 
-Nib is Panuti's very own vim/vi clone
+**Panuti Init**
 
-## Differences from vi/vim
+Pint is panuti's init system.
 
-- the enter key in normal mode makes a new line without entering insert mode
+## What it does rn
 
----
-
-As with all of the projects in panuti, nib is not in it's planned full state and might not have all of
-vim/vi's functional features and quality of life features.
-
-- Only the `d` and `c` operators are supported so far.
-- Supported motions: `h`, `j`, `k`, `l`, `w`, `b`, `e`, `0`, `^`, `$`, `gg`, `G`.
-- No counts or undo yet.
-- No visual mode.
-- Arrow keys are not used
+1. mkdir /dkr
+2. try each root candidate in order (/dvc/pata/0p1, /dvc/pata/0, then /dvc/cdrom/0), mounting it at /dkr
+3. accept a root only if /dkr/pda/pint/targets exists
+4. launch pur and restart it if it exits
+5. if no root works, power off after 30 seconds
