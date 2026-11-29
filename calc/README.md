@@ -4,7 +4,8 @@ Calc is a console calculator
 
 ## Supported
 
-Integer arithmetic
+Elementary integer arithmetic  
++ powers
 
 ## Usage
 
