@@ -8,6 +8,17 @@ mkdir -p isodir/boot/grub
 mkdir -p isodir/usr/bin
 mkdir -p isodir/pda/pint/targets
 
+cat > isodir/pda/pint/targets/default.target << EOF
+kind=group
+requires=pur
+EOF
+
+cat > isodir/pda/pint/targets/pur.target << EOF
+kind=service
+exec=/dkr/usr/bin/pur
+restart=always
+EOF
+
 cp sysroot/boot/panuti_kern isodir/boot/panuti_kern
 cp sysroot/boot/pint isodir/boot/pint
 rm -f isodir/usr/bin/*

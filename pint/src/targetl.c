@@ -1,0 +1,391 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+#include "targetl.h"
+#include "pint.h"
+#include "targetreg.h"
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <panuti/dirent.h>
+#include <panuti/handle.h>
+#include <panuti/stat.h>
+
+#define PINT_TARGETDIR "/dkr/pda/pint/targets"
+#define PINT_TARGETEXT ".target"
+#define PINT_TARGETSUFFIX_LEN 7
+#define PINT_TARGETLINE_MAX 1024
+#define PINT_TARGETFILE_MAX 65536
+#define PINT_TARGETPATH_MAX 512
+
+typedef struct target_flags {
+	bool kind;
+	bool exec;
+	bool restart;
+	bool device;
+	bool fstype;
+	bool where;
+	size_t arg_count;
+} target_flags_t;
+
+static char* trim_line(char* s) {
+	while (*s == ' ' || *s == '\t' || *s == '\r') {
+		s++;
+	}
+
+	char* end = s + strlen(s);
+	while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) {
+		end--;
+	}
+
+	*end = '\0';
+	return s;
+}
+
+static bool append_string(char*** list, size_t* count, const char* str) {
+	char** nl = realloc(*list, (*count + 2) * sizeof(**list));
+	if (!nl) {
+		return false;
+	}
+
+	char* copy = strdup(str);
+	if (!copy) {
+		*list = nl;
+		(*list)[*count] = NULL;
+		return false;
+	}
+
+	*list = nl;
+	(*list)[*count] = copy;
+	(*list)[*count + 1] = NULL;
+	(*count)++;
+	return true;
+}
+
+static bool append_words(char*** list, size_t* count, char* value) {
+	char* save = NULL;
+
+	for (char* word = strtok_r(value, " \t\r\n", &save); word;
+		word = strtok_r(NULL, " \t\r\n", &save)) {
+		if (!append_string(list, count, word)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static bool set_owned_string(char** dst, char* value) {
+	if (*value == '\0') {
+		return false;
+	}
+
+	char* copy = strdup(value);
+	if (!copy) {
+		return false;
+	}
+
+	free(*dst);
+	*dst = copy;
+	return true;
+}
+
+static bool parse_kind(const char* value, target_kind_t* kind) {
+	if (strcmp(value, "group") == 0) {
+		*kind = TARGKIND_GROUP;
+	} else if (strcmp(value, "service") == 0) {
+		*kind = TARGKIND_SERVICE;
+	} else if (strcmp(value, "oneshot") == 0) {
+		*kind = TARGKIND_ONESHOT;
+	} else if (strcmp(value, "mount") == 0) {
+		*kind = TARGKIND_MOUNT;
+	} else {
+		return false;
+	}
+
+	return true;
+}
+
+static bool parse_restart(const char* value, srestart_type_t* restart) {
+	if (strcmp(value, "no") == 0) {
+		*restart = SRESTART_NEVER;
+	} else if (strcmp(value, "on-failure") == 0) {
+		*restart = SRESTART_ONFAIL;
+	} else if (strcmp(value, "always") == 0) {
+		*restart = SRESTART_ALWAYS;
+	} else {
+		return false;
+	}
+
+	return true;
+}
+
+static bool parse_line(char* line, target_t* out, target_flags_t* flags) {
+	char* eq = strchr(line, '=');
+	if (!eq) {
+		return false;
+	}
+
+	*eq = '\0';
+	char* key = trim_line(line);
+	char* value = trim_line(eq + 1);
+
+	if (*key == '\0') {
+		return false;
+	}
+
+	if (strcmp(key, "kind") == 0) {
+		if (flags->kind || !parse_kind(value, &out->kind)) {
+			return false;
+		}
+
+		flags->kind = true;
+		return true;
+	}
+
+	if (strcmp(key, "requires") == 0) {
+		return append_words(&out->requires, &out->require_count, value);
+	}
+
+	if (strcmp(key, "wants") == 0) {
+		return append_words(&out->wants, &out->want_count, value);
+	}
+
+	if (strcmp(key, "exec") == 0) {
+		if (flags->exec || !set_owned_string(&out->exec, value)) {
+			return false;
+		}
+
+		flags->exec = true;
+		return true;
+	}
+
+	if (strcmp(key, "args") == 0) {
+		return append_words(&out->args, &flags->arg_count, value);
+	}
+
+	if (strcmp(key, "restart") == 0) {
+		if (flags->restart || !parse_restart(value, &out->srestart_type)) {
+			return false;
+		}
+
+		flags->restart = true;
+		return true;
+	}
+
+	if (strcmp(key, "device") == 0) {
+		if (flags->device || !set_owned_string(&out->dev, value)) {
+			return false;
+		}
+
+		flags->device = true;
+		return true;
+	}
+
+	if (strcmp(key, "fstype") == 0) {
+		if (flags->fstype || !set_owned_string(&out->fstype, value)) {
+			return false;
+		}
+
+		flags->fstype = true;
+		return true;
+	}
+
+	if (strcmp(key, "where") == 0) {
+		if (flags->where || !set_owned_string(&out->where, value)) {
+			return false;
+		}
+
+		flags->where = true;
+		return true;
+	}
+
+	return false;
+}
+
+static bool parse_targetf(const char* fc, target_t* out) {
+	target_flags_t flags = {0};
+	char line[PINT_TARGETLINE_MAX];
+	const char* p = fc;
+
+	if (!fc || !out) {
+		return false;
+	}
+
+	memset(out, 0, sizeof(*out));
+	out->state = TARGSTATE_IDLE;
+	out->srestart_type = SRESTART_NONE;
+
+	while (*p != '\0') {
+		const char* e = strchr(p, '\n');
+		size_t len = e ? (size_t)(e - p) : strlen(p);
+		if (len >= sizeof(line)) {
+			return false;
+		}
+
+		memcpy(line, p, len);
+		line[len] = '\0';
+
+		char* t = trim_line(line);
+		if (*t != '\0' && *t != '#') {
+			if (!parse_line(t, out, &flags)) {
+				return false;
+			}
+		}
+
+		p = e ? e + 1 : p + len;
+	}
+
+	if (!flags.kind) {
+		return false;
+	}
+
+	if (out->kind == TARGKIND_SERVICE || out->kind == TARGKIND_ONESHOT) {
+		if (!flags.exec) {
+			return false;
+		}
+
+		if (out->kind == TARGKIND_SERVICE && !flags.restart) {
+			out->srestart_type = SRESTART_NEVER;
+		}
+	} else if (flags.exec || flags.arg_count > 0) {
+		return false;
+	}
+
+	if (out->kind == TARGKIND_MOUNT) {
+		if (!flags.device || !flags.fstype || !flags.where) {
+			return false;
+		}
+	} else if (flags.device || flags.fstype || flags.where) {
+		return false;
+	}
+
+	if (out->kind != TARGKIND_SERVICE && flags.restart) {
+		return false;
+	}
+
+	return true;
+}
+
+static void free_string_list(char** list) {
+	if (!list) {
+		return;
+	}
+
+	for (size_t i = 0; list[i]; i++) {
+		free(list[i]);
+	}
+
+	free(list);
+}
+
+static void free_target(target_t* t) {
+	if (!t) {
+		return;
+	}
+
+	free(t->name);
+	free_string_list(t->requires);
+	free_string_list(t->wants);
+	free_string_list(t->args);
+	free(t->exec);
+	free(t->dev);
+	free(t->fstype);
+	free(t->where);
+	free(t);
+}
+
+bool load_targets(void) {
+	int dirfd = handle_open(PINT_TARGETDIR);
+	if (dirfd < 0) {
+		return false;
+	}
+
+	dirent_entry_t entry;
+	while (readdir(dirfd, &entry) == 0) {
+		size_t namelen = strlen(entry.name);
+		if (namelen <= PINT_TARGETSUFFIX_LEN ||
+			strcmp(entry.name + namelen - PINT_TARGETSUFFIX_LEN, PINT_TARGETEXT) != 0) {
+			continue;
+		}
+
+		char path[PINT_TARGETPATH_MAX];
+		size_t dirlen = strlen(PINT_TARGETDIR);
+		if (dirlen + 1 + namelen + 1 > sizeof(path)) {
+			continue;
+		}
+
+		memcpy(path, PINT_TARGETDIR, dirlen);
+		path[dirlen] = '/';
+		memcpy(path + dirlen + 1, entry.name, namelen + 1);
+
+		dirent_entry_t st;
+		if (stat(path, &st) != 0 || st.type == INODE_DIR || st.size == (size_t)-1 || st.size > PINT_TARGETFILE_MAX) {
+			continue;
+		}
+
+		char* data = malloc(st.size + 1);
+		if (!data) {
+			continue;
+		}
+
+		int fd = handle_open(path);
+		if (fd < 0) {
+			free(data);
+			continue;
+		}
+
+		size_t b = 0;
+		while (b < st.size) {
+			int n = handle_read(fd, data + b, st.size - b);
+			if (n <= 0) {
+				break;
+			}
+
+			b += (size_t)n;
+		}
+
+		handle_close(fd);
+
+		if (b < st.size) {
+			free(data);
+			continue;
+		}
+
+		data[b] = '\0';
+
+		target_t* t = calloc(1, sizeof(*t));
+		if (!t) {
+			free(data);
+			continue;
+		}
+
+		size_t baselen = namelen - PINT_TARGETSUFFIX_LEN;
+		t->name = malloc(baselen + 1);
+		if (!t->name) {
+			free(data);
+			free(t);
+			continue;
+		}
+
+		memcpy(t->name, entry.name, baselen);
+		t->name[baselen] = '\0';
+
+		if (!parse_targetf(data, t)) {
+			free_target(t);
+			free(data);
+			continue;
+		}
+
+		free(data);
+
+		if (!targetreg_insert(t)) {
+			free_target(t);
+		}
+	}
+
+	handle_close(dirfd);
+	return true;
+}

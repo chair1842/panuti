@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include "targetreg.h"
+#include "targetl.h"
 #include <stdio.h>
 #include <panuti/mount.h>
 #include <panuti/process.h>
@@ -25,7 +27,7 @@ static const dkr_candidate_t candidates[] = {
 
 int dkrmount_run() {
 	mkdir("/dkr");
-	for (int i = 0; i < (sizeof(candidates) / sizeof(*candidates)); i++) {
+	for (int i = 0; i < (int)(sizeof(candidates) / sizeof(*candidates)); i++) {
 		const dkr_candidate_t* c = &candidates[i];
 		if (mount(DKRPATH, c->fstype, c->dev)) {
 			continue;
@@ -63,12 +65,29 @@ void purtarg_run() {
 	}
 }
 
+static void shutdown_warn() {
+	printf("in 30 seconds the machine will poweroff\n");
+	sleep(3000);
+	pwerop_shutdown();
+}
+
 int main(int argc, char** argv) {
+	if (!targetreg_init()) {
+		printf("pint: preinit failed, target registry init failed\n");
+		shutdown_warn();
+		return -1;
+	}
+	
 	if (dkrmount_run() != 0) {
-		printf("pint: dkrmount failed\n");
-		printf("in 30 seconds the machine will poweroff\n");
-		sleep(3000);
-		pwerop_shutdown();
+		printf("pint: preinit failed, dkrmount failed\n");
+		shutdown_warn();
+		return -1;
+	}
+	
+	if (!load_targets()) {
+		printf("pint: preinit failed, could not open %s\n", TARGETDIRPATH);
+		shutdown_warn();
+		return -1;
 	}
 
 	purtarg_run();

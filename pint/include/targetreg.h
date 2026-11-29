@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-#ifndef TARGETREG_H
-#define TARGETREG_H
+#ifndef PINT_TARGETREG_H
+#define PINT_TARGETREG_H
 
 #include "pint.h"
 
