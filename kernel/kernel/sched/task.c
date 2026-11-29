@@ -904,6 +904,8 @@ void task_do_exit(uint32_t exit_code) {
 		point_fire(current->exit_point);
 		current->exit_point = nullptr;
 	}
+
+	proc_task_exit();
 	
 	task_wake_waiters(current->pid);
 	sched_schedule();

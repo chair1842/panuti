@@ -212,8 +212,16 @@ static const proc_file_t proc_files[] = {
 	{"kstack", &proc_kstack_ops},
 };
 
+static point_t proc_exit_point;
+
 void proc_init(void) {
 	registry_mkdir("/sys/pid");
+	point_init(&proc_exit_point, false, false);
+	registry_add("/sys/pid/exit", INODE_POINT, &proc_exit_point, &point_ops);
+}
+
+void proc_task_exit(void) {
+	point_fire(&proc_exit_point);
 }
 
 void proc_task_add(task_t* task) {
