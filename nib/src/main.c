@@ -11,6 +11,88 @@
 // but its for the sake of it
 editor_global_t EGG;
 
+char arrow_motion_key(keycode_t keycode) {
+	switch (keycode) {
+		case KEYCODE_UP:
+			return 'k';
+		case KEYCODE_DOWN:
+			return 'j';
+		case KEYCODE_LEFT:
+			return 'h';
+		case KEYCODE_RIGHT:
+			return 'l';
+		default:
+			return 0;
+	}
+}
+
+bool move_cursor_by_arrow(keycode_t keycode, int count) {
+	char c = arrow_motion_key(keycode);
+	if (c == 0) {
+		return false;
+	}
+
+	if (count < 1) {
+		count = 1;
+	}
+
+	int y = EGG.cur_y;
+	int x = EGG.cur_x;
+	bool moved = false;
+
+	for (int i = 0; i < count; i++) {
+		bool stepped = false;
+
+		switch (c) {
+			case 'h':
+				if (x > 0) {
+					x--;
+					stepped = true;
+				}
+				break;
+			case 'l':
+				if (x < EGG.lines[y].len) {
+					x++;
+					stepped = true;
+				}
+				break;
+			case 'j':
+				if (y + 1 < EGG.nlines) {
+					y++;
+					if (x > EGG.lines[y].len) {
+						x = EGG.lines[y].len;
+					}
+					stepped = true;
+				}
+				break;
+			case 'k':
+				if (y > 0) {
+					y--;
+					if (x > EGG.lines[y].len) {
+						x = EGG.lines[y].len;
+					}
+					stepped = true;
+				}
+				break;
+			default:
+				break;
+		}
+
+		if (!stepped) {
+			break;
+		}
+
+		moved = true;
+	}
+
+	if (moved) {
+		EGG.cur_y = y;
+		EGG.cur_x = x;
+	}
+
+	return moved;
+}
+
 static void line_init(line_t* l) {
 	l->string = NULL;
 	l->len = 0;

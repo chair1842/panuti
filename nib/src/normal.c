@@ -525,17 +525,10 @@ static int operator_to_eol(char op, int count) {
 	return execute_operator(op, &r);
 }
 
-static int process_operator(keypacket_t kp) {
-	char c = keypacket_to_ascii(kp);
+static int process_operator(char c) {
 	char op = EGG.nmstate.pending_op;
 	bool had_count = has_count();
 	int count = combined_count();
-
-	if (kp.keycode == KEYCODE_ESCAPE) {
-		EGG.nmstate.pending_op = 0;
-		reset_counts();
-		return 0;
-	}
 
 	range_t r;
 	bool have_range = false;
@@ -581,6 +574,11 @@ int handin_normal(keypacket_t kp) {
 	}
 
 	char ascc = keypacket_to_ascii(kp);
+	char arrow = arrow_motion_key(kp.keycode);
+	if (arrow != 0) {
+		EGG.nmstate.pending_replace = false;
+		ascc = arrow;
+	}
 
 	if (EGG.nmstate.pending_replace) {
 		EGG.nmstate.pending_replace = false;
@@ -630,7 +628,7 @@ int handin_normal(keypacket_t kp) {
 
 		if (ascc != 'g') {
 			if (EGG.nmstate.pending_op) {
-				return process_operator(kp);
+				return process_operator(ascc);
 			}
 
 			reset_counts();
@@ -663,7 +661,7 @@ int handin_normal(keypacket_t kp) {
 	}
 
 	if (EGG.nmstate.pending_op) {
-		return process_operator(kp);
+		return process_operator(ascc);
 	}
 
 	if (is_operator(ascc)) {

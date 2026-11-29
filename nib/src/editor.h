@@ -113,6 +113,9 @@ bool save(const char* path);
 void goto_line(int y);
 void draw(void);
 
+char arrow_motion_key(keycode_t keycode);
+bool move_cursor_by_arrow(keycode_t keycode, int count);
+
 int handin_normal(keypacket_t kp);
 int handin_command(keypacket_t kp);
 int handin_insert(keypacket_t kp);

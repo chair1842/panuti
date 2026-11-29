@@ -4,6 +4,13 @@
 
 int handin_insert(keypacket_t kp) {
 	switch (kp.keycode) {
+		case KEYCODE_UP:
+		case KEYCODE_DOWN:
+		case KEYCODE_LEFT:
+		case KEYCODE_RIGHT:
+			move_cursor_by_arrow(kp.keycode, 1);
+			EGG.insert_x = EGG.cur_x;
+			return 0;
 		case KEYCODE_ESCAPE:
 			EGG.mode = EM_NORMAL;
 			if (EGG.cur_x > EGG.insert_x) {
