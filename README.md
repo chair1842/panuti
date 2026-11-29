@@ -9,10 +9,10 @@ a unix-inspired hobbyist OS
 ## Features
 
 - Multitasking I386 kernel (no multiprocessing (SMP) yet)
-- Multiple standard streams assigned by the spawning proc
-- Emphasis on everything is a file
+- Multiple arbitrary standard streams
+- Unix-inspired and some rethinking of how Unix does stuff
 - VGA text mode, PC Speaker, Serial UART supported
-- PATA and CD-ROM support (with DMA)
+- PATA and CD-ROM support (with DMA (blazingly fast 🔥🔥⚡⚡🚀🚀 /j))
 - Shutdown and reboot using ACPI
 - ISO9660 and Ext2 filesystems
 - Has it's very own coreutils, vi/vim clone, and shell
@@ -58,9 +58,10 @@ shutdown: `pwerop -s`
 ## Current limitations
 
 - mounting at places that alr have registry nodes (such as root) will hide those registry nodes
-- mounting at root will hide `/dvc` which,,, yk.
+- mounting at root will hide `/dvc` and `/sys` which,,, yk.
 - mounting on a subdir of a mount is not allowed. so no `/mnt1/mnt2`
 
+so moral of the story is to not mount at foot.
 that's all i can think about :)
 
 ## Projects
@@ -71,15 +72,15 @@ that's all i can think about :)
 
 - [libc](libc/README.md)
 
-    🤷 i dunno how to explain this
+    the panuti libc (yes let's assume you know about a libc, if you know Unix you know libc)
 
 - [pint](pint/README.md)
 
-    an init system if you can call it one today
+    an init system inspired by systemd (just the service supervising and init part, no bloat)
 
 - [pur](pur/README.md)
 
-    a shell
+    the panuti shell
 
 - [pcrutils](pcrutils/README.md)
 
