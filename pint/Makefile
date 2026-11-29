@@ -16,6 +16,7 @@ BOOTDIR?=$(EXEC_PREFIX)/boot
 INCLUDEDIR?=$(PREFIX)/include
 
 CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
+CPPFLAGS:=$(CPPFLAGS) -Iinclude
 
 NAME=pint
 SRCS:=$(wildcard src/*.c)
