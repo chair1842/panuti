@@ -49,12 +49,14 @@ bool move_cursor_by_arrow(keycode_t keycode, int count) {
 					x--;
 					stepped = true;
 				}
+				
 				break;
 			case 'l':
 				if (x < EGG.lines[y].len) {
 					x++;
 					stepped = true;
 				}
+				
 				break;
 			case 'j':
 				if (y + 1 < EGG.nlines) {
@@ -62,8 +64,10 @@ bool move_cursor_by_arrow(keycode_t keycode, int count) {
 					if (x > EGG.lines[y].len) {
 						x = EGG.lines[y].len;
 					}
+					
 					stepped = true;
 				}
+				
 				break;
 			case 'k':
 				if (y > 0) {
@@ -71,8 +75,10 @@ bool move_cursor_by_arrow(keycode_t keycode, int count) {
 					if (x > EGG.lines[y].len) {
 						x = EGG.lines[y].len;
 					}
+					
 					stepped = true;
 				}
+				
 				break;
 			default:
 				break;
