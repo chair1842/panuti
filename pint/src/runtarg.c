@@ -9,6 +9,8 @@ bool runtarg_auto(target_t* target) {
 	}
 	
 	switch (target->kind) {
+		case TARGKIND_MOUNT:
+			return runtarg_mount(target);
 		default:
 			return runtarg_temp(target);
 	}
