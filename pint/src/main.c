@@ -10,6 +10,9 @@
 #include <panuti/registry.h>
 #include <panuti/stat.h>
 #include <panuti/pwerop.h>
+#include <panuti/event.h>
+#include <panuti/handle.h>
+#include <panuti/syscall/syscallsf.h>
 
 #define DKRPATH "/dkr"
 #define TARGETDIRPATH "/dkr/pda/pint/targets"
@@ -24,6 +27,41 @@ static const dkr_candidate_t candidates[] = {
 	{"/dvc/pata/0", "ext2"},
 	{"/dvc/cdrom/0", "isofs"},
 };
+
+static bool shutdown_requested;
+static bool restart_requested;
+static bool shutdown_watching;
+
+static void shutdown_callback(int fd, void* arg) {
+	(void)fd;
+	(void)arg;
+	shutdown_requested = true;
+}
+
+static void restart_callback(int fd, void* arg) {
+	(void)fd;
+	(void)arg;
+	restart_requested = true;
+}
+
+static void shutdown_watch_init(void) {
+	mkdir("/svc");
+
+	int fd = (int)panutisysf_mkpoint("/svc/shutdown");
+	if (fd >= 0 && ev_add(fd, shutdown_callback, NULL) == 0) {
+		shutdown_watching = true;
+	}
+
+	fd = (int)panutisysf_mkpoint("/svc/restart");
+	if (fd >= 0 && ev_add(fd, restart_callback, NULL) == 0) {
+		shutdown_watching = true;
+	}
+
+	fd = handle_open("/dvc/acpi/powerbtn");
+	if (fd >= 0 && ev_add(fd, shutdown_callback, NULL) == 0) {
+		shutdown_watching = true;
+	}
+}
 
 static int dkrmount_run() {
 	mkdir(DKRPATH);
@@ -76,16 +114,32 @@ int main() {
 		return -1;
 	}
 
+	shutdown_watch_init();
+
 	if (!graph_targ_start()) {
 		printf("pint: init failed for some reason\n");
 		shutdown_warn();
 		return -1;
 	}
 
-	while (true) {
+	while (!shutdown_requested && !restart_requested) {
 		service_supervise();
-		sleep(10);
+		if (shutdown_watching) {
+			ev_loop(10);
+		} else {
+			sleep(10);
+		}
 	}
 
-	return -1;
+	if (!graph_targ_shutdown()) {
+		printf("pint: shutdown had errors\n");
+	}
+
+	if (restart_requested) {
+		pwerop_reboot();
+	} else {
+		pwerop_shutdown();
+	}
+
+	return 0;
 }

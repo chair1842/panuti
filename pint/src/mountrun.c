@@ -62,8 +62,7 @@ bool shutdownt_mount(target_t* target) {
 		}
 
 		int rc = unmount(target->where);
-		memmove(&mounted_targets[i], &mounted_targets[i + 1],
-			(mounted_count - i - 1) * sizeof(*mounted_targets));
+		memmove(&mounted_targets[i], &mounted_targets[i + 1], (mounted_count - i - 1) * sizeof(*mounted_targets));
 		mounted_count--;
 
 		target->state = TARGSTATE_SHUTDOWN;
