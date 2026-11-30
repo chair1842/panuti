@@ -13,7 +13,9 @@ bool runtarg_auto(target_t* target) {
 			return runtarg_mount(target);
 		case TARGKIND_ONESHOT:
 			return runtarg_oneshot(target);
+		case TARGKIND_SERVICE:
+			return runtarg_service(target);
 		default:
-			return runtarg_temp(target);
+			return true;
 	}
 }

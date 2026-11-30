@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "graph.h"
+#include "runners.h"
 #include "targetreg.h"
 #include "targetl.h"
 #include <stdio.h>
@@ -82,7 +83,8 @@ int main() {
 	}
 
 	while (true) {
-		sleep(6000);
+		service_supervise();
+		sleep(10);
 	}
 
 	return -1;

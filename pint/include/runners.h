@@ -12,5 +12,8 @@ bool runtarg_auto(target_t* target);
 bool runtarg_temp(target_t* target);
 bool runtarg_mount(target_t* target);
 bool runtarg_oneshot(target_t* target);
+bool runtarg_service(target_t* target);
+
+void service_supervise(void);
 
 #endif
