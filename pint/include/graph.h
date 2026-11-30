@@ -6,5 +6,6 @@
 #include <stdbool.h>
 
 bool graph_init();
+bool graph_targ_start();
 
 #endif

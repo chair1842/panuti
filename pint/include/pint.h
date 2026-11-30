@@ -11,7 +11,8 @@ typedef enum target_state {
 	TARGSTATE_FAILED,
 	TARGSTATE_DONE,
 	TARGSTATE_RUNNING,
-	TARGSTATE_TERMINATED
+	TARGSTATE_TERMINATED,
+	TARGSTATE_SHUTDOWN
 } target_state_t;
 
 typedef enum target_kind {

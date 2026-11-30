@@ -78,26 +78,36 @@ int main(int argc, char** argv) {
 		shutdown_warn();
 		return -1;
 	}
+
+	printf("aaa\n");
 	
 	if (dkrmount_run() != 0) {
 		printf("pint: preinit failed, dkrmount failed\n");
 		shutdown_warn();
 		return -1;
 	}
+	printf("aaa\n");
 	
 	if (!load_targets()) {
 		printf("pint: preinit failed, could not open %s\n", TARGETDIRPATH);
 		shutdown_warn();
 		return -1;
 	}
+	printf("aaa\n");
 
 	if (!graph_init()) {
 		printf("pint: preinit failed, target graph init failed\n");
 		shutdown_warn();
 		return -1;
 	}
+	printf("aaa\n");
 
-	purtarg_run();
+	if (!graph_targ_start()) {
+		printf("pint: init failed for some reason\n");
+		shutdown_warn();
+		return -1;
+	}
+	printf("aaa\n");
 
 	return -1; //how
 } 

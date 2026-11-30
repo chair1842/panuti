@@ -2,6 +2,7 @@
 
 #include "graph.h"
 #include "pint.h"
+#include "runners.h"
 #include "targetreg.h"
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,7 @@ static bool scanfor_notrudeps(target_t* target) {
 		return false;
 	}
 
-	target->visitstate =VISIT_ACTIVE;
+	target->visitstate = VISIT_ACTIVE;
 
 	if (notrudept_arr_pos >= 32) {
 		target->visitstate = VISIT_DONE;
@@ -60,7 +61,6 @@ static bool scanfor_notrudeps(target_t* target) {
 	return true;
 }
 
-
 static void free_string_list(char** list) {
 	if (!list) {
 		return;
@@ -78,6 +78,11 @@ static void clear_dependents(target_t* target, void* context) {
 	free_string_list(target->dependents);
 	target->dependents = NULL;
 	target->dependent_count = 0;
+}
+
+static void init_remaining_dependencies(target_t* target, void* context) {
+	(void)context;
+	target->remaining_dependencies = target->require_count;
 }
 
 static bool append_dependent(target_t* dependency, const char* name) {
@@ -136,6 +141,7 @@ bool graph_init() {
 	notrudept_arr_pos = 0;
 	targetreg_reset_visitstates();
 	targetreg_for_each(clear_dependents, NULL);
+	targetreg_for_each(init_remaining_dependencies, NULL);
 	targetreg_for_each(build_dependents, &context);
 
 	if (!context.ok) {
@@ -149,4 +155,14 @@ bool graph_init() {
 	}
 
 	return true;
+}
+
+static bool run_target(target_t* target) {
+	runtarg_auto(target);
+	return true;
+}
+
+bool graph_targ_start() {
+	targetreg_reset_visitstates();
+	return run_target(targetreg_find("default"));
 }
