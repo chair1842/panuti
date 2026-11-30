@@ -135,6 +135,8 @@ int main() {
 		printf("pint: shutdown had errors\n");
 	}
 
+	panutisysf_sync();
+
 	if (restart_requested) {
 		pwerop_reboot();
 	} else {
