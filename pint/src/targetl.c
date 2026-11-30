@@ -361,22 +361,22 @@ bool load_targets(void) {
 			continue;
 		}
 
-		size_t baselen = namelen - PINT_TARGETSUFFIX_LEN;
-		t->name = malloc(baselen + 1);
-		if (!t->name) {
-			free(data);
-			free(t);
-			continue;
-		}
-
-		memcpy(t->name, entry.name, baselen);
-		t->name[baselen] = '\0';
-
 		if (!parse_targetf(data, t)) {
 			free_target(t);
 			free(data);
 			continue;
 		}
+
+		size_t baselen = namelen - PINT_TARGETSUFFIX_LEN;
+		t->name = malloc(baselen + 1);
+		if (!t->name) {
+			free(data);
+			free_target(t);
+			continue;
+		}
+
+		memcpy(t->name, entry.name, baselen);
+		t->name[baselen] = '\0';
 
 		free(data);
 
