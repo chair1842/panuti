@@ -11,5 +11,6 @@ bool runtarg_auto(target_t* target);
 // prints the name + okay
 bool runtarg_temp(target_t* target);
 bool runtarg_mount(target_t* target);
+bool runtarg_oneshot(target_t* target);
 
 #endif
