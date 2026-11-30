@@ -3,6 +3,7 @@
 #include "pint.h"
 #include "runners.h"
 #include <panuti/mount.h>
+#include <panuti/registry.h>
 #include <stdlib.h>
 
 static target_t** mounted_targets;
@@ -31,6 +32,8 @@ bool runtarg_mount(target_t* target) {
 	}
 
 	target->state = TARGSTATE_RUNNING;
+	
+	mkdir(target->where);
 
 	if (mount(target->where, target->fstype, target->dev) != 0) {
 		target->state = TARGSTATE_FAILED;
