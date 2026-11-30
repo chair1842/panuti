@@ -19,3 +19,19 @@ bool runtarg_auto(target_t* target) {
 			return true;
 	}
 }
+
+bool shutdownt_auto(target_t* target) {
+	if (!target) {
+		return false;
+	}
+
+	switch (target->kind) {
+		case TARGKIND_MOUNT:
+			return shutdownt_mount(target);
+		case TARGKIND_SERVICE:
+			return shutdownt_service(target);
+		default:
+			target->state = TARGSTATE_SHUTDOWN;
+			return true;
+	}
+}

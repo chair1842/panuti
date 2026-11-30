@@ -7,5 +7,6 @@
 
 bool graph_init();
 bool graph_targ_start();
+bool graph_targ_shutdown();
 
 #endif

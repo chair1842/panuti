@@ -5,6 +5,7 @@
 #include <panuti/mount.h>
 #include <panuti/registry.h>
 #include <stdlib.h>
+#include <string.h>
 
 static target_t** mounted_targets;
 static size_t mounted_count;
@@ -47,5 +48,28 @@ bool runtarg_mount(target_t* target) {
 	}
 
 	target->state = TARGSTATE_DONE;
+	return true;
+}
+
+bool shutdownt_mount(target_t* target) {
+	if (!target || !target->where) {
+		return false;
+	}
+
+	for (size_t i = 0; i < mounted_count; i++) {
+		if (mounted_targets[i] != target) {
+			continue;
+		}
+
+		int rc = unmount(target->where);
+		memmove(&mounted_targets[i], &mounted_targets[i + 1],
+			(mounted_count - i - 1) * sizeof(*mounted_targets));
+		mounted_count--;
+
+		target->state = TARGSTATE_SHUTDOWN;
+		return rc == 0;
+	}
+
+	target->state = TARGSTATE_SHUTDOWN;
 	return true;
 }

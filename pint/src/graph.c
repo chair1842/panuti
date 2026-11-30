@@ -246,3 +246,37 @@ bool graph_targ_start(void) {
 	targetreg_reset_visitstates();
 	return ok;
 }
+
+static void shutdown_visit(target_t* target, bool* ok) {
+	if (!target || target->visitstate != VISIT_UNSEEN) {
+		return;
+	}
+
+	target->visitstate = VISIT_ACTIVE;
+
+	for (size_t i = 0; i < target->dependent_count; i++) {
+		shutdown_visit(targetreg_find(target->dependents[i]), ok);
+	}
+
+	target->visitstate = VISIT_DONE;
+
+	if (!shutdownt_auto(target)) {
+		*ok = false;
+	}
+
+	target->state = TARGSTATE_SHUTDOWN;
+}
+
+static void shutdown_target(target_t* target, void* opaque) {
+	shutdown_visit(target, opaque);
+}
+
+bool graph_targ_shutdown(void) {
+	bool ok = true;
+
+	targetreg_reset_visitstates();
+	targetreg_for_each(shutdown_target, &ok);
+	targetreg_reset_visitstates();
+
+	return ok;
+}

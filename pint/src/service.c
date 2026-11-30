@@ -12,6 +12,7 @@
 typedef struct service_record {
 	target_t* target;
 	pid_t pid;
+	bool stopping;
 } service_record_t;
 
 static service_record_t* services;
@@ -33,6 +34,7 @@ static service_record_t* add_service(target_t* target) {
 	service_record_t* record = &services[service_count++];
 	record->target = target;
 	record->pid = 0;
+	record->stopping = false;
 	return record;
 }
 
@@ -112,6 +114,11 @@ void service_supervise(void) {
 	record->pid = 0;
 	record->target->pid = 0;
 
+	if (record->stopping) {
+		record->target->state = TARGSTATE_SHUTDOWN;
+		return;
+	}
+
 	bool restart = false;
 	switch (record->target->srestart_type) {
 		case SRESTART_ONFAIL:
@@ -130,4 +137,34 @@ void service_supervise(void) {
 	}
 
 	record->target->state = ec == 0 ? TARGSTATE_DONE : TARGSTATE_FAILED;
+}
+
+bool shutdownt_service(target_t* target) {
+	if (!target) {
+		return false;
+	}
+
+	for (size_t i = 0; i < service_count; i++) {
+		service_record_t* record = &services[i];
+		if (record->target != target) {
+			continue;
+		}
+
+		record->stopping = true;
+
+		if (record->pid != 0) {
+			pid_t pid = record->pid;
+			int ec = 0;
+			kill(pid);
+			wait(pid, &ec);
+			record->pid = 0;
+			target->pid = 0;
+		}
+
+		target->state = TARGSTATE_SHUTDOWN;
+		return true;
+	}
+
+	target->state = TARGSTATE_SHUTDOWN;
+	return true;
 }
