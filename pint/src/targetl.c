@@ -27,7 +27,6 @@ typedef struct target_flags {
 	bool device;
 	bool fstype;
 	bool where;
-	size_t arg_count;
 } target_flags_t;
 
 static char* trim_line(char* s) {
@@ -163,7 +162,7 @@ static bool parse_line(char* line, target_t* out, target_flags_t* flags) {
 	}
 
 	if (strcmp(key, "args") == 0) {
-		return append_words(&out->args, &flags->arg_count, value);
+		return append_words(&out->argv, &out->argc, value);
 	}
 
 	if (strcmp(key, "restart") == 0) {
@@ -250,7 +249,7 @@ static bool parse_targetf(const char* fc, target_t* out) {
 		if (out->kind == TARGKIND_SERVICE && !flags.restart) {
 			out->srestart_type = SRESTART_NEVER;
 		}
-	} else if (flags.exec || flags.arg_count > 0) {
+	} else if (flags.exec || out->argc > 0) {
 		return false;
 	}
 
@@ -289,7 +288,7 @@ static void free_target(target_t* t) {
 	free(t->name);
 	free_string_list(t->requires);
 	free_string_list(t->wants);
-	free_string_list(t->args);
+	free_string_list(t->argv);
 	free(t->exec);
 	free(t->dev);
 	free(t->fstype);

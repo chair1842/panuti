@@ -4,6 +4,7 @@
 #define PINT_H
 
 #include <stddef.h>
+#include <sys/types.h>
 
 typedef enum target_state {
 	TARGSTATE_IDLE,
@@ -46,8 +47,10 @@ typedef struct target {
 
 	// service/oneshot only
 	char* exec;
-	char** args;
+	char** argv;
+	size_t argc;
 	srestart_type_t srestart_type; // service only
+	pid_t pid;
 	
 	// mount only
 	char* dev;
