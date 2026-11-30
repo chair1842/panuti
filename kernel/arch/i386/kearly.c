@@ -5,7 +5,9 @@
 #include "intpt/handlers/handlers.h"
 #include <kernel/klog.h>
 #include "drivers/kbd/ps2.h"
+#include "drivers/mouse/ps2.h"
 #include "kernel/kbd/core.h"
+#include <kernel/mouse/core.h>
 #include <kernel/serial/core.h>
 
 #define TIMER_FREQ 100
@@ -20,6 +22,9 @@ void kearly(void) {
 	kbd_core_init();
 
 	kbd_ps2_init();
+
+	mouse_core_init();
+	mouse_ps2_init();
 
 	serial_register();
 

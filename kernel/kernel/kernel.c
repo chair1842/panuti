@@ -19,6 +19,7 @@
 #include "drivers/kdev/kdev.h"
 #include "drivers/time/time.h"
 #include <kernel/kbd/dvc.h>
+#include <kernel/mouse/dvc.h>
 #include <kernel/serial/dvc.h>
 #include <kernel/pci.h>
 #include <kernel/acpi.h>
@@ -48,6 +49,8 @@ void kernel_main(void) {
 	
 	kbd_line_init();
 	kbd_raw_init();
+
+	mouse_dvc_init();
 	
 	kdev_null_register();
 	kdev_zero_register();
