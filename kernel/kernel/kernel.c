@@ -13,6 +13,7 @@
 #include <kernel/kpanic.h>
 #include <kernel/ata/atapi.h>
 #include <kernel/ata/ata.h>
+#include <kernel/pardet.h>
 #include <kernel/cpu.h>
 #include "drivers/console/console.h"
 #include "drivers/ramblock/ramblock.h"
@@ -70,6 +71,7 @@ void kernel_main(void) {
 
 	acpi_init();
 
+	pardet_init();
 	ide_init();
 	atapi_init();
 	ata_init();
