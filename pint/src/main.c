@@ -136,6 +136,7 @@ int main() {
 	}
 
 	panutisysf_sync(); // TODO: hmm i think i should add a libc wrapper
+	unmount(DKRPATH);
 
 	if (restart_requested) {
 		pwerop_reboot();
