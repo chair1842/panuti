@@ -100,3 +100,31 @@ target_t* targetreg_find(const char* name) {
 
 	return NULL;
 }
+
+void targetreg_for_each(void (*callback)(target_t*, void*), void* context) {
+	if (!reg.buckets || !callback) {
+		return;
+	}
+
+	for (size_t i = 0; i < reg.cap; i++) {
+		targetreg_entry_t* current = reg.buckets[i];
+		while (current != NULL) {
+			callback(current->target, context);
+			current = current->next;
+		}
+	}
+}
+
+void targetreg_reset_visitstates() {
+    if (!reg.buckets) {
+        return;
+    }
+	
+    for (size_t i = 0; i < reg.cap; i++) {
+        targetreg_entry_t* current = reg.buckets[i];
+        while (current != NULL) {
+            current->target->visitstate = VISIT_UNSEEN;
+            current = current->next;
+        }
+    }
+}

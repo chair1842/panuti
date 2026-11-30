@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#include "graph.h"
 #include "targetreg.h"
 #include "targetl.h"
 #include <stdio.h>
@@ -86,6 +87,12 @@ int main(int argc, char** argv) {
 	
 	if (!load_targets()) {
 		printf("pint: preinit failed, could not open %s\n", TARGETDIRPATH);
+		shutdown_warn();
+		return -1;
+	}
+
+	if (!graph_init()) {
+		printf("pint: preinit failed, target graph init failed\n");
 		shutdown_warn();
 		return -1;
 	}

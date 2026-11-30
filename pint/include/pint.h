@@ -29,6 +29,12 @@ typedef enum srestart_type {
 	SRESTART_ALWAYS
 } srestart_type_t;
 
+typedef enum targ_visitstate {
+	VISIT_UNSEEN,
+	VISIT_ACTIVE,
+	VISIT_DONE
+} targ_visitstate_t;
+
 typedef struct target {
 	char* name;
 	target_kind_t kind;
@@ -40,7 +46,7 @@ typedef struct target {
 	char** wants;
 	size_t want_count;
 
-	char** dependencies;
+	char** dependents;
 	size_t dependent_count;
 
 	size_t remaining_dependencies;
@@ -56,6 +62,8 @@ typedef struct target {
 	char* dev;
 	char* fstype;
 	char* where;
+
+	targ_visitstate_t visitstate;
 } target_t;
 
 #endif
