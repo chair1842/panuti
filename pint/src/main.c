@@ -135,7 +135,7 @@ int main() {
 		printf("pint: shutdown had errors\n");
 	}
 
-	panutisysf_sync();
+	panutisysf_sync(); // TODO: hmm i think i should add a libc wrapper
 
 	if (restart_requested) {
 		pwerop_reboot();
