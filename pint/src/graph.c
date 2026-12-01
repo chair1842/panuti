@@ -3,6 +3,7 @@
 #include "graph.h"
 #include "pint.h"
 #include "runners.h"
+#include "status.h"
 #include "targetreg.h"
 #include <stdlib.h>
 #include <string.h>
@@ -165,6 +166,10 @@ bool graph_init(void) {
 	return true;
 }
 
+static bool should_report(const target_t* target) {
+	return target && target->name && target->kind != TARGKIND_GROUP && strcmp(target->name, "default") != 0;
+}
+
 static void fail_target(target_t* target) {
 	if (!target || target->visitstate == VISIT_ACTIVE) {
 		return;
@@ -173,6 +178,10 @@ static void fail_target(target_t* target) {
 	target->visitstate = VISIT_ACTIVE;
 	target->state = TARGSTATE_FAILED;
 	target->pid = 0;
+
+	if (should_report(target)) {
+		pint_target(target->name, false);
+	}
 
 	for (size_t i = 0; i < target->dependent_count; i++) {
 		fail_target(targetreg_find(target->dependents[i]));
@@ -202,6 +211,10 @@ static void start_ready_target(target_t* target, void* opaque) {
 	if (!runtarg_auto(target)) {
 		fail_target(target);
 		return;
+	}
+
+	if (should_report(target)) {
+		pint_target(target->name, true);
 	}
 
 	satisfy_dependents(target);

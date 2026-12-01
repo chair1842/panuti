@@ -2,6 +2,7 @@
 
 #include "graph.h"
 #include "runners.h"
+#include "status.h"
 #include "targetreg.h"
 #include "targetl.h"
 #include <stdio.h>
@@ -90,37 +91,45 @@ static void shutdown_warn() {
 }
 
 int main() {
-	if (!targetreg_init()) {
-		printf("pint: preinit failed, target registry init failed\n");
+	bool ok = targetreg_init();
+	pint_step("target reg init", ok);
+	if (!ok) {
 		shutdown_warn();
 		return -1;
 	}
 
-	if (dkrmount_run() != 0) {
-		printf("pint: preinit failed, dkrmount failed\n");
+	ok = dkrmount_run() == 0;
+	pint_step("mount /dkr", ok);
+	if (!ok) {
 		shutdown_warn();
 		return -1;
 	}
 
-	if (!load_targets()) {
-		printf("pint: preinit failed, could not open %s\n", TARGETDIRPATH);
+	ok = load_targets();
+	pint_step("loading targets", ok);
+	if (!ok) {
 		shutdown_warn();
 		return -1;
 	}
 
-	if (!graph_init()) {
-		printf("pint: preinit failed, target graph init failed\n");
+	ok = graph_init();
+	pint_step("graph init", ok);
+	if (!ok) {
 		shutdown_warn();
 		return -1;
 	}
+
+	pint_banner();
 
 	shutdown_watch_init();
 
 	if (!graph_targ_start()) {
-		printf("pint: init failed for some reason\n");
+		pint_step("graph start", false);
 		shutdown_warn();
 		return -1;
 	}
+
+	pint_clear();
 
 	while (!shutdown_requested && !restart_requested) {
 		service_supervise();
