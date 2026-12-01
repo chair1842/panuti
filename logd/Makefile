@@ -14,20 +14,31 @@ PREFIX?=/usr/local
 EXEC_PREFIX?=$(PREFIX)
 BINDIR?=$(EXEC_PREFIX)/bin
 INCLUDEDIR?=$(PREFIX)/include
+LIBDIR?=$(EXEC_PREFIX)/lib
 
 CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
-CPPFLAGS:=$(CPPFLAGS) -Iinclude
+
+BUILDDIR=build
+LIBBUILDDIR=$(BUILDDIR)/lib
+LIBINCDIR=libincl
+
+CPPFLAGS:=$(CPPFLAGS) -Iinclude -I$(LIBINCDIR)
 
 NAME=logd
+BINARY=$(NAME)
+LIB=$(LIBBUILDDIR)/lib$(NAME).a
+
 SRCS:=$(wildcard src/*.c)
 OBJS:=$(SRCS:.c=.o)
 DEPS:=$(OBJS:.o=.d)
 
-BINARY=$(NAME)
+LIBSRCS:=$(wildcard lib/*.c)
+LIBOBJS:=$(LIBSRCS:lib/%.c=$(LIBBUILDDIR)/%.o)
+LIBDEPS:=$(LIBOBJS:.o=.d)
 
-.PHONY: all clean install install-logd
+.PHONY: all clean install install-logd install-lib install-headers
 
-all: $(BINARY)
+all: $(BINARY) $(LIB)
 
 src/%.o: src/%.c
 	$(CC) -MD -std=gnu23 $(CFLAGS) $(CPPFLAGS) -c $< -o $@
@@ -35,13 +46,31 @@ src/%.o: src/%.c
 $(BINARY): $(OBJS)
 	$(CC) -o $@ $(LDFLAGS) $(OBJS)
 
+$(LIBBUILDDIR)/%.o: lib/%.c
+	@mkdir -p $(LIBBUILDDIR)
+	$(CC) -MD -std=gnu23 $(CFLAGS) $(CPPFLAGS) -c $< -o $@
+
+$(LIB): $(LIBOBJS)
+	@mkdir -p $(LIBBUILDDIR)
+	$(AR) rcs $@ $(LIBOBJS)
+
 clean:
+	rm -rf $(BUILDDIR)
 	rm -f $(BINARY) $(OBJS) $(DEPS)
 
-install: install-logd
+install: install-logd install-lib install-headers
 
 install-logd: $(BINARY)
 	mkdir -p $(DESTDIR)$(BINDIR)
 	cp $(BINARY) $(DESTDIR)$(BINDIR)/$(NAME)
 
+install-lib: $(LIB)
+	mkdir -p $(DESTDIR)$(LIBDIR)
+	cp $(LIB) $(DESTDIR)$(LIBDIR)/
+
+install-headers:
+	mkdir -p $(DESTDIR)$(INCLUDEDIR)/logd
+	cp $(LIBINCDIR)/logd/*.h $(DESTDIR)$(INCLUDEDIR)/logd/
+
 -include $(DEPS)
+-include $(LIBDEPS)

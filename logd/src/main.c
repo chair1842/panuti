@@ -113,7 +113,7 @@ static bool ensure_dir(const char* path) {
 }
 
 static bool setup_log(void) {
-	if (!ensure_dir("/dkr/var") || !ensure_dir("/dkr/var/log")) {
+	if (!ensure_dir("/dkr/pda") || !ensure_dir("/dkr/pda/log")) {
 		return false;
 	}
 
