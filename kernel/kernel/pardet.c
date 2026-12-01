@@ -32,7 +32,7 @@ typedef struct {
 static point_t pardetr_point;
 
 static inline uint32_t read_le32(const uint8_t* p) {
-	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3]);
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 static int part_read(void* impl, uint64_t block, void* buf, size_t count) {
