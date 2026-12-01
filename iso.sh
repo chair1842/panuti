@@ -10,13 +10,26 @@ mkdir -p isodir/pda/pint/targets
 
 cat > isodir/pda/pint/targets/default.target << EOF
 kind=group
-requires=pur
+requires=pur logd crond
 EOF
 
 cat > isodir/pda/pint/targets/pur.target << EOF
 kind=service
 exec=/dkr/usr/bin/pur
 restart=always
+EOF
+
+cat > isodir/pda/pint/targets/logd.target << EOF
+kind=service
+exec=/dkr/usr/bin/logd
+restart=always
+EOF
+
+cat > isodir/pda/pint/targets/crond.target << EOF
+kind=service
+exec=/dkr/usr/bin/crond
+restart=always
+requires=logd
 EOF
 
 cp sysroot/boot/panuti_kern isodir/boot/panuti_kern
