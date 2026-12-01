@@ -2,11 +2,9 @@
 
 #include "crond.h"
 #include <panuti/errno.h>
-#include <panuti/handle.h>
 #include <panuti/process.h>
 #include <panuti/stat.h>
 #include <stdarg.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -27,36 +25,22 @@ static int64_t floor_div(int64_t a, int64_t b) {
 	return q;
 }
 
-static void log_putchar(char c, void* arg) {
-	int fd = *(int*)arg;
-	handle_write(fd, &c, 1);
-}
-
-static void log_text(int fd, const char* text) {
-	while (*text) {
-		log_putchar(*text++, &fd);
-	}
-}
-
-void crond_logf(const char* fmt, ...) {
-	int fd = handle_open("/dvc/console");
+void crond_logf(char level, const char* fmt, ...) {
+	int fd = logd_open();
 	if (fd < 0) {
 		return;
 	}
 
-	log_text(fd, "crond: ");
-
 	va_list args;
 	va_start(args, fmt);
-	vfctprintf(log_putchar, &fd, fmt, args);
+	logd_vwritef(fd, level, "crond", fmt, args);
 	va_end(args);
 
-	log_putchar('\n', &fd);
-	handle_close(fd);
+	logd_close(fd);
 }
 
-void crond_log(const char* text) {
-	crond_logf("%s", text);
+void crond_log(char level, const char* text) {
+	crond_logf(level, "%s", text);
 }
 
 static bool child_add(pid_t pid) {
@@ -99,7 +83,7 @@ int main(void) {
 	bool have_minute = false;
 	int64_t last_minute = 0;
 
-	crond_log("started");
+	crond_log(LOGD_LEVEL_INFO, "started");
 
 	for (;;) {
 		reap_children();
@@ -109,7 +93,7 @@ int main(void) {
 			if (crontab_ready) {
 				crond_jobs_clear();
 				crontab_ready = false;
-				crond_log("crontab disappeared");
+				crond_log(LOGD_LEVEL_WARN, "crontab disappeared");
 			}
 
 			sleep(1000);
@@ -124,9 +108,9 @@ int main(void) {
 			crond_jobs(&count);
 
 			if (crontab_ready) {
-				crond_logf("loaded %zu jobs", count);
+				crond_logf(LOGD_LEVEL_INFO, "loaded %zu jobs", count);
 			} else {
-				crond_log("could not load crontab");
+				crond_log(LOGD_LEVEL_ERROR, "could not load crontab");
 			}
 		}
 
@@ -168,17 +152,17 @@ int main(void) {
 
 			pid_t pid = 0;
 			if (!crond_launch_job(&jobs[i], &pid)) {
-				crond_logf("could not launch %s", jobs[i].command);
+				crond_logf(LOGD_LEVEL_ERROR, "could not launch %s", jobs[i].command);
 				continue;
 			}
 
 			if (!child_add(pid)) {
 				kill(pid);
-				crond_log("could not track child");
+				crond_log(LOGD_LEVEL_ERROR, "could not track child");
 				continue;
 			}
 
-			crond_logf("launched %s (pid %d)", jobs[i].command, pid);
+			crond_logf(LOGD_LEVEL_INFO, "launched %s (pid %d)", jobs[i].command, pid);
 		}
 
 		last_minute = minute;

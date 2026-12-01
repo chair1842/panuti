@@ -2,7 +2,7 @@
 
 **Panuti Cron**
 
-Crond reads `/dkr/pda/crontab` and launches jobs when the wall clock crosses a minute boundary. It waits for the crontab to appear and reloads it when its timestamp changes.
+Crond reads `/dkr/pda/crontab` and launches jobs when the wall clock crosses a minute boundary. It waits for the crontab to appear and reloads it when its timestamp changes. Status messages go through `liblogd` under the `crond` tag, so warnings and errors are also mirrored to the console. This requires `logd` to be running; messages are dropped when `/svc/log/in` is unavailable.
 
 Each non-comment line uses the standard five-field form:
 

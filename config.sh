@@ -1,5 +1,5 @@
 SYSTEM_HEADER_PROJECTS="libc kernel"
-PROJECTS="libc kernel pint pur pcrutils nib calc conway fstools crond logd"
+PROJECTS="libc kernel pint pur pcrutils nib calc conway fstools logd crond"
 
 export MAKE=${MAKE:-make}
 export HOST=${HOST:-$(./default-host.sh)}

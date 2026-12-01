@@ -17,6 +17,7 @@ INCLUDEDIR?=$(PREFIX)/include
 
 CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
 CPPFLAGS:=$(CPPFLAGS) -Iinclude
+LIBS:=-llogd $(LIBS)
 
 NAME=crond
 SRCS:=$(wildcard src/*.c)
@@ -33,7 +34,7 @@ src/%.o: src/%.c
 	$(CC) -MD -std=gnu23 $(CFLAGS) $(CPPFLAGS) -c $< -o $@
 
 $(BINARY): $(OBJS)
-	$(CC) -o $@ $(LDFLAGS) $(OBJS)
+	$(CC) -o $@ $(LDFLAGS) $(OBJS) $(LIBS)
 
 clean:
 	rm -f $(BINARY) $(OBJS) $(DEPS)

@@ -3,6 +3,7 @@
 #ifndef CROND_H
 #define CROND_H
 
+#include <logd/logd.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -32,8 +33,8 @@ typedef struct {
 	int weekday;
 } crond_time_t;
 
-void crond_log(const char* text);
-void crond_logf(const char* fmt, ...);
+void crond_log(char level, const char* text);
+void crond_logf(char level, const char* fmt, ...);
 bool crond_clock_centis(int64_t* out);
 void crond_split_centis(int64_t centis, crond_time_t* out);
 bool crond_load_crontab(void);

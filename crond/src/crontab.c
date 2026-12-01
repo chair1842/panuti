@@ -397,7 +397,7 @@ bool crond_load_crontab(void) {
 		line_result_t result = parse_line(cursor, &job);
 
 		if (result == LINE_BAD) {
-			crond_logf("bad crontab line %zu", lineno);
+			crond_logf(LOGD_LEVEL_WARN, "bad crontab line %zu", lineno);
 		} else if (result == LINE_OK) {
 			if (!reserve_jobs(job_count + 1)) {
 				free_job(&job);
