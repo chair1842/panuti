@@ -155,13 +155,17 @@ int main(int argc, char** argv) {
 				return -1;
 			}
 			
-			char* end;
-			errno = 0;
-
-			int value = atoi(argv[++i]);
-			if (value <= 0) {
-				printf("fstools: ffs-ext2: invalid numeric argument\n");
-				return -1;
+			unsigned int value = 0;
+			
+			int o = 0;
+			while (argv[1][o] != '\0') {
+				if (argv[1][o] < '0' || argv[1][i] > '9') {
+					printf("Invalid number\n");
+					return 1;
+				}
+			
+				value = value * 10 + (argv[1][o] - '0');
+				i++;
 			}
 
 			if (is_block) {
