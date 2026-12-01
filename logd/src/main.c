@@ -218,6 +218,7 @@ static void emit_record(
 
 	if (level == 'W' || level == 'E') {
 		console_write(line, sink.len);
+		console_write("\a", 1);
 	}
 }
 

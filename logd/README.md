@@ -2,7 +2,7 @@
 
 **Panuti System Logger**
 
-Logd creates `/svc/log/in` and reads newline-terminated records from it. Records are timestamped and appended to `/dkr/pda/log/messages`; warnings and errors are also mirrored to `/dvc/console`.
+Logd creates `/svc/log/in` and reads newline-terminated records from it. Records are timestamped and appended to `/dkr/pda/log/messages`; warnings and errors are also mirrored to `/dvc/console` with a bell character.
 
 Each record has this form:
 
