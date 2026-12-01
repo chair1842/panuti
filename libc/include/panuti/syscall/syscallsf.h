@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include "procreate.h"
+#include "panuti/blkinfo.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -210,6 +211,10 @@ static inline int32_t panutisysf_hwait(const int* fds, uint32_t n, int32_t timeo
 
 static inline int32_t panutisysf_mkpoint(const char* path) {
 	return panuti_syscall(SYSHANDLER_MKPOINT, (uint32_t)path, 0, 0, 0);
+}
+
+static inline int32_t panutisysf_blkinfo(int fd, blkinfo_t* blkinfo_out) {
+	return panuti_syscall(SYSHANDLER_BLKINFO, (uint32_t)fd, (uint32_t)blkinfo_out, 0, 0);
 }
 
 #if defined(__cplusplus)

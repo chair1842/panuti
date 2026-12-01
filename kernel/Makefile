@@ -137,7 +137,8 @@ kernel/syscall/handlers/mkpipe.o \
 kernel/handle/point.o \
 kernel/syscall/handlers/hwait.o \
 kernel/syscall/handlers/mkpoint.o \
-kernel/syscall/leaf.o
+kernel/syscall/leaf.o \
+kernel/syscall/handlers/blkinfo.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

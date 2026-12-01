@@ -46,6 +46,7 @@ extern "C" {
 #define SYSHANDLER_MKPIPE 36
 #define SYSHANDLER_HWAIT 37
 #define SYSHANDLER_MKPOINT 38
+#define SYSHANDLER_BLKINFO 39
 
 #if defined(__cplusplus)
 }

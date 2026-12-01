@@ -47,6 +47,7 @@ syscall_handler_t syscall_handlers[256] = {
 	[SYSHANDLER_MKPIPE] = syshandler_mkpipe,
 	[SYSHANDLER_HWAIT] = syshandler_hwait,
 	[SYSHANDLER_MKPOINT] = syshandler_mkpoint,
+	[SYSHANDLER_BLKINFO] = syshandler_blkinfo,
 };
 
 int32_t syscall_dispatch(uint32_t num, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
