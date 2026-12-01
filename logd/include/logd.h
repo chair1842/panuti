@@ -20,8 +20,7 @@ typedef struct {
 	int centisecond;
 } logd_time_t;
 
-void logd_log(const char* text);
-void logd_logf(const char* fmt, ...);
+void logd_diag(char level, const char* fmt, ...);
 bool logd_clock_centis(int64_t* out);
 void logd_split_centis(int64_t centis, logd_time_t* out);
 

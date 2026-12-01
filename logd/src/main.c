@@ -2,6 +2,7 @@
 
 #include "logd.h"
 
+#include <kernel/tty.h>
 #include <panuti/errno.h>
 #include <panuti/handle.h>
 #include <panuti/process.h>
@@ -60,9 +61,39 @@ static void console_text(int fd, const char* text) {
 	}
 }
 
-void logd_logf(const char* fmt, ...) {
+static void console_set_color(int fd, uint8_t attr) {
+	console_putc('\033', &fd);
+	console_putc('A', &fd);
+	console_putc((char)attr, &fd);
+}
+
+static void console_reset(int fd) {
+	console_putc('\033', &fd);
+	console_putc('R', &fd);
+}
+
+static bool console_level_start(int fd, char level) {
+	if (level == 'W') {
+		console_set_color(fd, (uint8_t)ANSI_COLOR_LIGHT_BROWN);
+		return true;
+	}
+
+	if (level == 'E') {
+		console_set_color(fd, (uint8_t)ANSI_COLOR_RED);
+		return true;
+	}
+
+	return false;
+}
+
+void logd_diag(char level, const char* fmt, ...) {
 	int fd = handle_open(CONSOLE_PATH);
 	if (fd < 0) {
+		return;
+	}
+
+	if (!console_level_start(fd, level)) {
+		handle_close(fd);
 		return;
 	}
 
@@ -74,11 +105,9 @@ void logd_logf(const char* fmt, ...) {
 	va_end(args);
 
 	console_putc('\n', &fd);
+	console_putc('\a', &fd);
+	console_reset(fd);
 	handle_close(fd);
-}
-
-void logd_log(const char* text) {
-	logd_logf("%s", text);
 }
 
 static bool write_all(int fd, const char* data, size_t len) {
@@ -95,14 +124,14 @@ static bool write_all(int fd, const char* data, size_t len) {
 	return true;
 }
 
-static void console_write(const char* data, size_t len) {
-	int fd = handle_open(CONSOLE_PATH);
-	if (fd < 0) {
+static void console_alert(int fd, char level, const char* data, size_t len) {
+	if (!console_level_start(fd, level)) {
 		return;
 	}
 
 	write_all(fd, data, len);
-	handle_close(fd);
+	console_putc('\a', &fd);
+	console_reset(fd);
 }
 
 static bool ensure_dir(const char* path) {
@@ -211,14 +240,17 @@ static void emit_record(
 	sink_putc('\n', &sink);
 
 	if (file_fd < 0 || !write_all(file_fd, line, sink.len)) {
-		logd_log("could not write log file");
+		logd_diag('E', "could not write log file");
 		file_fd = -1;
 		return;
 	}
 
 	if (level == 'W' || level == 'E') {
-		console_write(line, sink.len);
-		console_write("\a", 1);
+		int fd = handle_open(CONSOLE_PATH);
+		if (fd >= 0) {
+			console_alert(fd, level, line, sink.len);
+			handle_close(fd);
+		}
 	}
 }
 
@@ -272,7 +304,7 @@ static void consume_bytes(const char* data, size_t len, const logd_time_t* now) 
 			if (c == '\n') {
 				record_over = false;
 				record_len = 0;
-				logd_log("dropped overlong record");
+				logd_diag('W', "dropped overlong record");
 			}
 
 			continue;
@@ -301,7 +333,7 @@ static void drain_pipe(void) {
 	if (logd_clock_centis(&centis)) {
 		logd_split_centis(centis, &now);
 	} else {
-		logd_log("clock unavailable");
+		logd_diag('W', "clock unavailable");
 	}
 
 	char buf[512];
@@ -315,7 +347,7 @@ static void drain_pipe(void) {
 
 		int n = handle_read(pipe_fd, buf, sizeof(buf));
 		if (n < 0) {
-			logd_log("pipe read failed");
+			logd_diag('E', "pipe read failed");
 			reset_pipe();
 			return;
 		}
@@ -330,15 +362,13 @@ static void drain_pipe(void) {
 }
 
 int main(void) {
-	logd_log("started");
-
 	for (;;) {
-		if (file_fd < 0 && setup_log()) {
-			logd_log("log ready");
+		if (file_fd < 0) {
+			setup_log();
 		}
 
-		if (pipe_fd < 0 && setup_pipe()) {
-			logd_log("pipe ready");
+		if (pipe_fd < 0) {
+			setup_pipe();
 		}
 
 		if (file_fd < 0 || pipe_fd < 0) {
@@ -354,7 +384,7 @@ int main(void) {
 		} else if (rc == (int)PANUTIERRNO_TIMEDOUT) {
 			panutisysf_sync();
 		} else {
-			logd_logf("wait failed: %d", rc);
+			logd_diag('E', "wait failed: %d", rc);
 			reset_pipe();
 		}
 	}
