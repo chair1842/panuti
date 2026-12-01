@@ -7,6 +7,8 @@
 
 void pint_step(const char* name, bool ok);
 void pint_target(const char* name, bool ok);
+void pint_shutdown_step(const char* name, bool ok);
+void pint_shutdown_target(const char* name, bool ok);
 void pint_banner(void);
 void pint_clear(void);
 

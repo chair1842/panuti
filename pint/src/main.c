@@ -140,8 +140,10 @@ int main() {
 		}
 	}
 
+	pint_clear();
+
 	if (!graph_targ_shutdown()) {
-		printf("pint: shutdown had errors\n");
+		pint_shutdown_step("shutdown", false);
 	}
 
 	panutisysf_sync(); // TODO: hmm i think i should add a libc wrapper

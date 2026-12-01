@@ -16,6 +16,57 @@ typedef struct graph_run_context {
 	bool progressed;
 } graph_run_context_t;
 
+typedef struct graph_order {
+	target_t** items;
+	size_t count;
+	size_t cap;
+} graph_order_t;
+
+static graph_order_t start_order;
+
+static bool should_report(const target_t* target) {
+	return target && target->name && target->kind != TARGKIND_GROUP && strcmp(target->name, "default") != 0;
+}
+
+static void start_order_clear(void) {
+	free(start_order.items);
+	start_order.items = NULL;
+	start_order.count = 0;
+	start_order.cap = 0;
+}
+
+static bool start_order_push(target_t* target) {
+	if (!target) {
+		return false;
+	}
+
+	for (size_t i = 0; i < start_order.count; i++) {
+		if (start_order.items[i] == target) {
+			return true;
+		}
+	}
+
+	if (start_order.count == start_order.cap) {
+		size_t next_cap = start_order.cap ? start_order.cap * 2 : 8;
+		target_t** grown = realloc(start_order.items, next_cap * sizeof(*grown));
+		if (!grown) {
+			return false;
+		}
+
+		start_order.items = grown;
+		start_order.cap = next_cap;
+	}
+
+	start_order.items[start_order.count++] = target;
+	return true;
+}
+
+static void note_start_order(target_t* target) {
+	if (should_report(target)) {
+		(void)start_order_push(target);
+	}
+}
+
 static void free_string_list(char** list) {
 	if (!list) {
 		return;
@@ -146,6 +197,7 @@ static void mark_reachable(target_t* target) {
 bool graph_init(void) {
 	graph_build_context_t context = { true };
 
+	start_order_clear();
 	targetreg_for_each(reset_target, NULL);
 	targetreg_for_each(build_dependents, &context);
 
@@ -166,10 +218,6 @@ bool graph_init(void) {
 	return true;
 }
 
-static bool should_report(const target_t* target) {
-	return target && target->name && target->kind != TARGKIND_GROUP && strcmp(target->name, "default") != 0;
-}
-
 static void fail_target(target_t* target) {
 	if (!target || target->visitstate == VISIT_ACTIVE) {
 		return;
@@ -181,6 +229,7 @@ static void fail_target(target_t* target) {
 
 	if (should_report(target)) {
 		pint_target(target->name, false);
+		note_start_order(target);
 	}
 
 	for (size_t i = 0; i < target->dependent_count; i++) {
@@ -191,8 +240,7 @@ static void fail_target(target_t* target) {
 static void satisfy_dependents(target_t* target) {
 	for (size_t i = 0; i < target->dependent_count; i++) {
 		target_t* dependent = targetreg_find(target->dependents[i]);
-		if (dependent && dependent->state == TARGSTATE_IDLE &&
-			dependent->remaining_dependencies > 0) {
+		if (dependent && dependent->state == TARGSTATE_IDLE && dependent->remaining_dependencies > 0) {
 			dependent->remaining_dependencies--;
 		}
 	}
@@ -200,8 +248,7 @@ static void satisfy_dependents(target_t* target) {
 
 static void start_ready_target(target_t* target, void* opaque) {
 	graph_run_context_t* context = opaque;
-	if (target->visitstate != VISIT_DONE || target->state != TARGSTATE_IDLE ||
-		target->remaining_dependencies != 0) {
+	if (target->visitstate != VISIT_DONE || target->state != TARGSTATE_IDLE || target->remaining_dependencies != 0) {
 		return;
 	}
 
@@ -215,6 +262,7 @@ static void start_ready_target(target_t* target, void* opaque) {
 
 	if (should_report(target)) {
 		pint_target(target->name, true);
+		note_start_order(target);
 	}
 
 	satisfy_dependents(target);
@@ -260,36 +308,21 @@ bool graph_targ_start(void) {
 	return ok;
 }
 
-static void shutdown_visit(target_t* target, bool* ok) {
-	if (!target || target->visitstate != VISIT_UNSEEN) {
-		return;
-	}
-
-	target->visitstate = VISIT_ACTIVE;
-
-	for (size_t i = 0; i < target->dependent_count; i++) {
-		shutdown_visit(targetreg_find(target->dependents[i]), ok);
-	}
-
-	target->visitstate = VISIT_DONE;
-
-	if (!shutdownt_auto(target)) {
-		*ok = false;
-	}
-
-	target->state = TARGSTATE_SHUTDOWN;
-}
-
-static void shutdown_target(target_t* target, void* opaque) {
-	shutdown_visit(target, opaque);
-}
-
 bool graph_targ_shutdown(void) {
 	bool ok = true;
 
-	targetreg_reset_visitstates();
-	targetreg_for_each(shutdown_target, &ok);
-	targetreg_reset_visitstates();
+	for (size_t i = start_order.count; i > 0; i--) {
+		target_t* target = start_order.items[i - 1];
+		bool target_ok = shutdownt_auto(target);
 
+		if (!target_ok) {
+			ok = false;
+		}
+
+		pint_shutdown_target(target->name, target_ok);
+		target->state = TARGSTATE_SHUTDOWN;
+	}
+
+	start_order_clear();
 	return ok;
 }
