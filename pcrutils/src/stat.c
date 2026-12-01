@@ -14,6 +14,7 @@ static const char* type_label(inode_type_t type) {
 		case INODE_BLOCK: return "block device";
 		case INODE_DVC: return "device";
 		case INODE_PIPE: return "pipe";
+		case INODE_POINT: return "point";
 		default: return "unknown";
 	}
 }
