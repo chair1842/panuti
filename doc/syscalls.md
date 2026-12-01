@@ -34,6 +34,7 @@ Errors are returned with bit 31 set (i.e. negative when interpreted as signed):
 | `PANUTIERRNO_BUSY` | `0x80000009` | Resource is busy, or (for `WAITP`) no listed process has exited yet |
 | `PANUTIERRNO_NOMEM` | `0x8000000A` | Out of memory |
 | `PANUTIERRNO_INVALIDARG` | `0x8000000B` | Invalid argument |
+| `PANUTIERRNO_TIMEDOUT` | `0x8000000C` | Deadline expired (returned by `HWAIT`) |
 
 All user pointers are validated to lie within `0x08048000`--`0xC0000000`.
 The lower bound is inclusive and the upper bound is exclusive, so `0xC0000000`
@@ -54,7 +55,7 @@ The syscalls that can return an out-of-table value, and what they return:
 |---|---|---|---|
 | 0 | `WRITE` | `-1` | writing to a directory, a pipe's read end, or any IsoFS file |
 | 3 | `READ` | `-1` | reading a directory, a pipe's write end, or on IsoFS I/O failure |
-| 4 | `ACTIVATE` | `-1` | all handle types except console and kbd |
+| 4 | `ACTIVATE` | `-1` | a pipe, directory, mounted-filesystem file, or block device (points either fire successfully or return an errno) |
 | 6 | `MKDIR` | `-1` | every registry-side failure mode (see below); a create-capable mount returns its own result instead |
 | 15 | `MOUNT` | `-1`, `-2` | IsoFS volume scan hits an invalid block or an I/O error |
 | 19 | `STREAM_READ` | `-1` | the bound stream is a directory, pipe, or IsoFS file |
@@ -80,10 +81,12 @@ Return values are not uniform across the API. Check the shape before comparing:
 |---|---|---|
 | Byte count | `WRITE` (0), `READ` (3), `STREAM_READ` (19), `STREAM_WRITE` (20) | `> 0` is a count; `<= 0` is an error or EOF -- see below |
 | Status `0` | `CLOSE` (5), `MKDIR` (6), `GETCWD` (11), `PIPE_CREATE` (17), `RESIZE` (28), `MKFILE` (29) | `== 0` is success |
+| File descriptor | `OPEN` (2), `MKPIPE` (36), `MKPOINT` (38) | `>= 0` is a descriptor; negative = error |
 | Opaque value | `GETPID` (9) | cannot fail; no error case |
 | PID | `PROCREATE` (21) | `>= 0` is a PID; `< 0` is an error |
 | Reap result | `WAIT` (22), `WAITP` (34) | `0` = a process was reaped; `PANUTIERRNO_BUSY` = still running (`WAITP` only); negative = error |
 | Multi-valued | `READDIR` (23) | `0` = entry, `1` = end of directory, negative = error |
+| Readiness | `HWAIT` (37) | `0` = a handle is ready (`which` written); `PANUTIERRNO_TIMEDOUT` = no handle became ready; negative = error |
 | Unobservable | `NSTREAM` (18) | the wrapper is `void`; see its entry |
 
 **Caveats on the byte-count shape:**
@@ -169,6 +172,8 @@ Open a file, device, block device, or directory by path and obtain a file descri
 
 **Note:** Opening a directory returns a *directory handle*: it does not support `READ`/`WRITE`, but it can be passed to `READDIR` to iterate its entries, and to `CLOSE` afterwards.
 
+**Note:** Opening a named pipe created by `MKPIPE` (36) returns its **write** end; the task that called `MKPIPE` holds the read end. Opening a point created by `MKPOINT` (38) returns a point handle, which is used with `ACTIVATE` and `HWAIT` rather than `READ`/`WRITE`.
+
 ---
 
 ### 3 -- READ
@@ -205,27 +210,39 @@ IsoFS files.
 int32_t panutisysf_activate(int handle);
 ```
 
-Activate a device handle (device-specific operation).
+Fire a point handle, or ask a device handle to perform its activation
+operation.
 
-**Currently a no-op: this syscall always fails.** No handle type in the tree
-implements a successful activate, so there is no device-specific result to
-report. The call is forwarded to the handle's `activate` op, and every
-implementation is a stub.
+A **point** is a named event object: activating it increments the point's
+generation and wakes every task blocked in `HWAIT` on that point. A point is
+user-activatable when it was created by `MKPOINT` (38); the built-in
+`/dvc/pardetr` point is also user-activatable. Kernel-only points such as
+`/sys/pid/<pid>/exit` and `/dvc/acpi/powerbtn` reject user activation.
 
 **Parameters:**
 - `handle` -- file descriptor index
 
-**Returns:** never a success. The result depends on the handle type:
+**Returns:** `0` when a user-activatable point fires. Every other handle type
+fails; the result depends on the type:
 
 | Handle type | Result |
 |---|---|
+| user-activatable point (`MKPOINT`, `/dvc/pardetr`) | `0`, and the point fires |
+| kernel-only point (`/sys/pid/<pid>/exit`, `/dvc/acpi/powerbtn`) | `PANUTIERRNO_UNSUPPORTEDOP` |
+| `/dvc/console`, `/dvc/kbd/line`, and other ordinary devices | `PANUTIERRNO_UNSUPPORTEDOP` |
 | pipe, directory, mounted-FS file, block device | `-1` (raw, not an errno code) |
-| `/dvc/console`, `/dvc/kbd/line` | `PANUTIERRNO_UNSUPPORTEDOP` |
 
 **Errors:**
 - `PANUTIERRNO_BADFD` -- `handle` is out of range or empty
-- `PANUTIERRNO_UNSUPPORTEDOP` -- device does not implement activate
+- `PANUTIERRNO_UNSUPPORTEDOP` -- the handle is not a user-activatable point, or the device does not implement activate
 - `-1` -- the handle types listed in the table above
+
+**Note:** the handle need not be the one passed to `HWAIT`; every handle opened
+on the same point shares its generation, so activating one wakes waiters on all
+of them. pint publishes `/svc/shutdown` and `/svc/restart` with `MKPOINT` and
+fires them through this syscall.
+
+libc wraps this as `int activate(int fd)` in `libc/panuti/handle/activate.c`.
 
 ---
 
@@ -567,6 +584,9 @@ Create an anonymous pipe pair for inter-process communication.
 Pipe reads block if the buffer is empty and return 0 on EOF.
 Pipe writes block if the buffer is full.
 Closing the write end sends EOF to readers.
+
+**Note:** this creates an *anonymous* pipe and returns both ends to the caller.
+For a named pipe that other tasks can find by path, use `MKPIPE` (36).
 
 ---
 

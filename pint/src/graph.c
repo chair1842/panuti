@@ -299,8 +299,7 @@ bool graph_targ_start(void) {
 	bool ok = true;
 	targetreg_for_each(check_unstarted, &ok);
 
-	if (default_target->state == TARGSTATE_IDLE ||
-		default_target->state == TARGSTATE_FAILED) {
+	if (default_target->state == TARGSTATE_IDLE || default_target->state == TARGSTATE_FAILED) {
 		ok = false;
 	}
 
