@@ -20,40 +20,7 @@ a unix-inspired hobbyist OS
 
 ## How to try out
 
-You can use panuti on any virtual machine (ofc)
-
-These instructions will use QEMU.
-
-```
-qemu-system-i386 -cdrom panuti.iso
-```
-
-if you want to try out hard disks,  
-get a blank hard disk image and supply it to qemu:
-
-```
-qemu-system-i386 -cdrom panuti.iso -hda DISKIMG
-```
-
-then in panuti, format the disk to ext2 before mounting it:
-
-```
-ffs-ext2 /dvc/pata/0
-```
-
-after formatting, you can mount the disk:
-
-```
-mkdir mnt
-mount mnt ext2 /dvc/pata/0
-```
-
-make sure to unmount before shutting down or restarting  
-pwerop doesnt unmount and kill processes and just coldy kills the system at your command :)
-
-you can shutdown or restart using pwerop:  
-restart: `pwerop -r`  
-shutdown: `pwerop -s`
+[Usage doc](doc/usage.md)
 
 ## Current limitations
 
