@@ -190,6 +190,7 @@ static int run_script(const char* path) {
 }
 
 int main(int argc, char** argv) {
+	printf("\f");
 	if (argc > 1) {
 		if (strcmp(argv[1], "-v") == 0) {
 			printf("pur 0.2 - the panuti shell\n");
