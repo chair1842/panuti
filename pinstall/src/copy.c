@@ -92,6 +92,34 @@ static int ensure_dir(const char* path) {
 	return -1;
 }
 
+static int ensure_parents(const char* path) {
+	size_t len = strlen(path);
+	char* tmp = malloc(len + 1);
+
+	if (!tmp) {
+		return -1;
+	}
+
+	memcpy(tmp, path, len + 1);
+
+	for (size_t i = 1; i < len; i++) {
+		if (tmp[i] != '/') {
+			continue;
+		}
+
+		tmp[i] = '\0';
+		if (ensure_dir(tmp) != 0) {
+			free(tmp);
+			return -1;
+		}
+		
+		tmp[i] = '/';
+	}
+
+	free(tmp);
+	return 0;
+}
+
 static int copy_file(const char* src, const char* dst, size_t size, copy_status_fn on_file, void* user) {
 	dirent_entry_t entry;
 	int in;
@@ -114,6 +142,10 @@ static int copy_file(const char* src, const char* dst, size_t size, copy_status_
 			copy_error("destination is not a regular file", src, dst);
 			return -1;
 		}
+	}
+
+	if (ensure_parents(dst) != 0) {
+		return -1;
 	}
 
 	in = handle_open(src);

@@ -318,7 +318,15 @@ static int rescan_and_check_partition(void) {
 
 static int copy_system_files(void) {
 	printf("pinstall: copying /dkr/boot\n");
-	if (recursive_copy_ex("/dkr/boot", "/pinstmnt/boot", report_copied_file, NULL) != 0) {
+	if (recursive_copy_ex("/dkr/boot/panuti_kern", "/pinstmnt/boot/panuti_kern", report_copied_file, NULL) != 0) {
+		return -1;
+	}
+	
+	if (recursive_copy_ex("/dkr/boot/pint", "/pinstmnt/boot/pint", report_copied_file, NULL) != 0) {
+		return -1;
+	}
+	
+	if (recursive_copy_ex("/dkr/boot/grub/grub.cfg", "/pinstmnt/boot/grub/grub.cfg", report_copied_file, NULL) != 0) {
 		return -1;
 	}
 	
