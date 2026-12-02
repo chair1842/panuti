@@ -150,22 +150,32 @@ int main(int argc, char** argv) {
 			return 0;
 		} else if (strcmp(argv[i], "-b") == 0 || strcmp(argv[i], "-i") == 0) {
 			int is_block = strcmp(argv[i], "-b") == 0;
+			unsigned int value = 0;
+
 			if (i + 1 >= argc) {
 				printf("fstools: ffs-ext2: option '%s' requires an argument\n", argv[i]);
 				return -1;
 			}
-			
-			unsigned int value = 0;
-			
-			int o = 0;
-			while (argv[1][o] != '\0') {
-				if (argv[1][o] < '0' || argv[1][i] > '9') {
-					printf("Invalid number\n");
-					return 1;
+
+			const char* arg = argv[++i];
+
+			if (arg[0] == '\0') {
+				printf("fstools: ffs-ext2: option '%s' requires a number\n", argv[i - 1]);
+				return -1;
+			}
+
+			for (int o = 0; arg[o] != '\0'; o++) {
+				if (arg[o] < '0' || arg[o] > '9') {
+					printf("fstools: ffs-ext2: '%s' is not a number\n", arg);
+					return -1;
 				}
-			
-				value = value * 10 + (argv[1][o] - '0');
-				i++;
+
+				if (value > (UINT32_MAX - (unsigned int)(arg[o] - '0')) / 10) {
+					printf("fstools: ffs-ext2: '%s' is too large\n", arg);
+					return -1;
+				}
+
+				value = value * 10 + (unsigned int)(arg[o] - '0');
 			}
 
 			if (is_block) {
@@ -194,6 +204,11 @@ int main(int argc, char** argv) {
 
 	if (block_size != 1024 && block_size != 2048 && block_size != 4096) {
 		printf("fstools: ffs-ext2: unsupported block size\n");
+		return -1;
+	}
+
+	if (bytes_per_inode == 0) {
+		printf("fstools: ffs-ext2: bytes per inode must be greater than zero\n");
 		return -1;
 	}
 
