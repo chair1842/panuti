@@ -64,7 +64,8 @@ pinstall
 ```
 
 pinstall will make a new partition in your disk image, install grub, then format the newly created partition.  
-it will also copy the cd environment `/usr`, `/pda`, and `/boot` to the disk environment.
+it will also copy the cd environment `/usr`, `/pda`, and `/boot` to the disk environment.  
+while installing, you should do something else. it takes a really long time.
 
 after that, to go into the disk environment, just remove the `-cdrom` argument.
 
