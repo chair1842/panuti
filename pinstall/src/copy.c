@@ -92,7 +92,7 @@ static int ensure_dir(const char* path) {
 	return -1;
 }
 
-static int copy_file(const char* src, const char* dst) {
+static int copy_file(const char* src, const char* dst, size_t size, copy_status_fn on_file, void* user) {
 	dirent_entry_t entry;
 	int in;
 	int out;
@@ -159,10 +159,19 @@ static int copy_file(const char* src, const char* dst) {
 
 	handle_close(in);
 	handle_close(out);
-	return failed ? -1 : 0;
+
+	if (failed) {
+		return -1;
+	}
+
+	if (on_file) {
+		on_file(src, size, user);
+	}
+
+	return 0;
 }
 
-static int copy_dir(const char* src, const char* dst) {
+static int copy_dir(const char* src, const char* dst, copy_status_fn on_file, void* user) {
 	int sfd = handle_open(src);
 	int failed = 0;
 	int rc;
@@ -193,11 +202,12 @@ static int copy_dir(const char* src, const char* dst) {
 		}
 
 		if (entry.type == INODE_DIR) {
-			if (ensure_dir(dst_path) != 0 || copy_dir(src_path, dst_path) != 0) {
-			}
+			if (ensure_dir(dst_path) != 0 ||
+					copy_dir(src_path, dst_path, on_file, user) != 0) {
 				failed = 1;
+			}
 		} else if (entry.type == INODE_FILE) {
-			if (copy_file(src_path, dst_path) != 0) {
+			if (copy_file(src_path, dst_path, entry.size, on_file, user) != 0) {
 				failed = 1;
 			}
 		}
@@ -229,7 +239,7 @@ static bool path_is_within(const char* path, const char* dir) {
 	return path[dir_len] == '\0' || path[dir_len] == '/';
 }
 
-int recursive_copy(const char* src, const char* dst) {
+int recursive_copy_ex(const char* src, const char* dst, copy_status_fn on_file, void* user) {
 	dirent_entry_t entry;
 
 	if (!src || !dst || src[0] == '\0' || dst[0] == '\0') {
@@ -257,13 +267,17 @@ int recursive_copy(const char* src, const char* dst) {
 			return -1;
 		}
 
-		return copy_dir(src, dst);
+		return copy_dir(src, dst, on_file, user);
 	}
 
 	if (entry.type == INODE_FILE) {
-		return copy_file(src, dst);
+		return copy_file(src, dst, entry.size, on_file, user);
 	}
 
 	printf("pinstall: copy: %s is not a file or directory\n", src);
 	return -1;
+}
+
+int recursive_copy(const char* src, const char* dst) {
+	return recursive_copy_ex(src, dst, NULL, NULL);
 }

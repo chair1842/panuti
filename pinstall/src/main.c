@@ -82,6 +82,18 @@ static void format_size(unsigned long long bytes, char* buffer) {
 	}
 }
 
+static unsigned long copied_files;
+
+static void report_copied_file(const char* path, size_t size, void* user) {
+	char sizef[32];
+
+	(void)user;
+
+	copied_files++;
+	format_size((unsigned long long)size, sizef);
+	printf("  [%u] %s (%s)\n", (unsigned)copied_files, path, sizef);
+}
+
 static void put_le32(uint8_t* out, uint32_t value) {
 	out[0] = (uint8_t)(value & 0xFF);
 	out[1] = (uint8_t)((value >> 8) & 0xFF);
@@ -248,15 +260,21 @@ static int write_boot_loader(int fd, uint64_t disk_sectors, const uint8_t* boot,
 	mbr[MBR_SIGNATURE_OFFSET] = 0x55;
 	mbr[MBR_SIGNATURE_OFFSET + 1] = 0xAA;
 
+	printf("pinstall: writing GRUB core image (%u sectors)\n", (unsigned)core_sectors);
+
 	if (write_exact(fd, SECTOR_SIZE, core, core_len) < 0) {
 		printf("pinstall: could not write the GRUB core image\n");
 		return -1;
 	}
 
+	printf("pinstall: writing boot sector and partition table\n");
+
 	if (write_exact(fd, 0, mbr, sizeof(mbr)) < 0) {
 		printf("pinstall: could not write the MBR\n");
 		return -1;
 	}
+
+	printf("pinstall: partition 1: start LBA %u, %u sectors\n", PARTITION_START_LBA, (unsigned)partition_sectors);
 
 	return 0;
 }
@@ -277,6 +295,8 @@ static int rescan_and_check_partition(void) {
 		printf("pinstall: could not trigger partition rescan\n");
 		return -1;
 	}
+
+	printf("pinstall: rescanning partitions\n");
 
 	if (panutisysf_nexist(PART_PATH) != 1) {
 		printf("pinstall: partition detection failed: %s does not exist\n", PART_PATH);
@@ -379,11 +399,13 @@ int main(int argc, char** argv) {
 	}
 
 	char* ffsargs[] = {
-		"/dkr/use/bin/ffs-ext2",
+		FFSEXT2_PATH,
 		"/dvc/pata/0p1",
 		NULL
 	};
 	
+	printf("pinstall: formatting %s\n", PART_PATH);
+
 	int ffspid = procreate(
 		FFSEXT2_PATH,
 		ffsargs, 2,
@@ -402,14 +424,30 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	mkdir("/pinstmnt");
-	mount("/pinstmnt", "ext2", "/dvc/pata/0p1");
+	if (ffsec != 0) {
+		printf("pinstall: ffs-ext2 failed with status %d\n", ffsec);
+		return -1;
+	}
 
-	if (recursive_copy("/dkr", "/pinstmnt") != 0) {
+	printf("pinstall: filesystem created\n");
+	printf("pinstall: mounting %s on /pinstmnt\n", PART_PATH);
+
+	mkdir("/pinstmnt");
+	if (mount("/pinstmnt", "ext2", "/dvc/pata/0p1") < 0) {
+		printf("pinstall: could not mount %s\n", PART_PATH);
+		return -1;
+	}
+
+	printf("pinstall: copying system files to /pinstmnt\n");
+
+	if (recursive_copy_ex("/dkr", "/pinstmnt", report_copied_file, NULL) != 0) {
 		unmount("/pinstmnt");
 		printf("pinstall: could not copy system to disk\n");
 		return -1;
 	}
+
+	printf("pinstall: copied %u files\n", (unsigned)copied_files);
+	printf("pinstall: removing installer files from the target\n");
 
 	if (panutisysf_unlink("/pinstmnt/install/grubboot.bin") != 0) {
 		unmount("/pinstmnt");
