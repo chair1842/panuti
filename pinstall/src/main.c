@@ -316,6 +316,25 @@ static int rescan_and_check_partition(void) {
 	return 0;
 }
 
+static int copy_system_files(void) {
+	printf("pinstall: copying /dkr/boot\n");
+	if (recursive_copy_ex("/dkr/boot", "/pinstmnt/boot", report_copied_file, NULL) != 0) {
+		return -1;
+	}
+	
+	printf("pinstall: copying /dkr/usr\n");
+	if (recursive_copy_ex("/dkr/usr", "/pinstmnt/usr", report_copied_file, NULL) != 0) {
+		return -1;
+	}
+
+	printf("pinstall: copying /dkr/pda\n");
+	if (recursive_copy_ex("/dkr/pda", "/pinstmnt/pda", report_copied_file, NULL) != 0) {
+		return -1;
+	}
+
+	return 0;
+}
+
 int main(int argc, char** argv) {
 	(void)argc;
 	(void)argv;
@@ -400,6 +419,8 @@ int main(int argc, char** argv) {
 
 	char* ffsargs[] = {
 		FFSEXT2_PATH,
+		"-b",
+		"4096",
 		"/dvc/pata/0p1",
 		NULL
 	};
@@ -408,7 +429,7 @@ int main(int argc, char** argv) {
 
 	int ffspid = procreate(
 		FFSEXT2_PATH,
-		ffsargs, 2,
+		ffsargs, 4,
 		nullptr, 0,
 		nullptr, 0
 	);
@@ -440,27 +461,15 @@ int main(int argc, char** argv) {
 
 	printf("pinstall: copying system files to /pinstmnt\n");
 
-	if (recursive_copy_ex("/dkr", "/pinstmnt", report_copied_file, NULL) != 0) {
+	if (copy_system_files() != 0) {
 		unmount("/pinstmnt");
 		printf("pinstall: could not copy system to disk\n");
 		return -1;
 	}
 
 	printf("pinstall: copied %u files\n", (unsigned)copied_files);
-	printf("pinstall: removing installer files from the target\n");
+	printf("pinstall: removing installer from the target\n");
 
-	if (panutisysf_unlink("/pinstmnt/install/grubboot.bin") != 0) {
-		unmount("/pinstmnt");
-		printf("pinstall: could not unlink grubboot.bin from disk\n");
-		return -1;
-	}
-	
-	if (panutisysf_unlink("/pinstmnt/install") != 0) {
-		unmount("/pinstmnt");
-		printf("pinstall: could not unlink install folder from disk\n");
-		return -1;
-	}
-	
 	if (panutisysf_unlink("/pinstmnt/usr/bin/pinstall") != 0) {
 		unmount("/pinstmnt");
 		printf("pinstall: could not unlink pinstall from disk\n");
