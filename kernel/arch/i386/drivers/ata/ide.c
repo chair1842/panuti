@@ -127,7 +127,6 @@ int ide_wait_ready(ide_channel_t* ch, uint32_t ticks) {
 	uint8_t status;
 
 	do {
-		__asm__ __volatile__("hlt");
 		status = ide_read_reg(ch, ATA_REG_STATUS);
 		if (timer_get_ticks() > timeout) {
 			return -1;
@@ -142,7 +141,6 @@ int ide_wait_drq(ide_channel_t* ch, uint32_t ticks) {
 	uint8_t status;
 
 	do {
-		__asm__ __volatile__("hlt");
 		status = ide_read_reg(ch, ATA_REG_STATUS);
 		if (timer_get_ticks() > timeout) {
 			return -1;

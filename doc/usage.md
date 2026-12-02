@@ -16,8 +16,6 @@ qemu-system-i386 -cdrom panuti.iso
 ## CD environment w/ hard disks
 
 to make a 64MiB disk image (raw)  
-speed also depends on the host disk and target disk size. SSDs (i think) are faster than HDDs (like mine :l)  
-if you want real fast, put the disk image in /tmp.
 
 ```
 dd if=/dev/zero of=disk.img bs=64K count=1024
@@ -48,8 +46,6 @@ mount /mnt ext2 /dvc/pata/0
 ### Installation
 
 to make a 64MiB disk image (raw)  
-speed also depends on the host disk and target disk size. SSDs (i think) are faster than HDDs (like mine :l)  
-if you want real fast, put the disk image in /tmp.
 
 ```
 dd if=/dev/zero of=disk.img bs=64K count=1024
