@@ -7,6 +7,7 @@ mkdir -p isodir/boot
 mkdir -p isodir/boot/grub
 mkdir -p isodir/usr/bin
 mkdir -p isodir/pda/pint/targets
+mkdir -p isodir/install
 
 cat > isodir/pda/pint/targets/default.target << EOF
 kind=group
@@ -36,6 +37,7 @@ cp sysroot/boot/panuti_kern isodir/boot/panuti_kern
 cp sysroot/boot/pint isodir/boot/pint
 rm -f isodir/usr/bin/*
 cp sysroot/usr/bin/* isodir/usr/bin/
+cp pinstall/assets/grubboot.bin isodir/install/grubboot.bin
 cat > isodir/boot/grub/grub.cfg << EOF
 set timeout=2
 set default=0
