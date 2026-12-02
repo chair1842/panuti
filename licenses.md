@@ -1,6 +1,6 @@
 # Licenses
 
-There are 9 projects/components inside panuti.
+There are 11 projects/components inside panuti.
 - kernel
 - libc
 - pint
@@ -10,6 +10,9 @@ There are 9 projects/components inside panuti.
 - calc
 - conway
 - fstools
+- crond
+- logd
+- pinstall
 
 There are 2 third-party components
 - uACPI (kernel)
@@ -30,6 +33,9 @@ The licences for the following projects/components are stated here.
 - calc - BSD 3-Clause
 - conway - BSD 3-Clause
 - fstools - BSD 3-Clause
+- crond - BSD 3-Clause
+- logd - BSD 3-Clause
+- pinstall - BSD 3-Clause
 
 Third Party
 - uACPI - MIT

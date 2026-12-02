@@ -102,6 +102,18 @@ that's all i can think about :)
 
     tools for maintaining filesystems
 
+- [crond](crond/README.md)
+
+    cron service
+
+- [logd](logd/README.md)
+
+    log service for programs
+
+- [pinstall](pinstall/README.md)
+
+    program for installing panuti to a disk
+
 ## Building
 
 go to the build instructions over here:  
