@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include "copy.h"
 #include <panuti/blkinfo.h>
 #include <panuti/dirent.h>
 #include <panuti/handle.h>
@@ -12,11 +13,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <panuti/process.h>
+#include <panuti/registry.h>
+#include <panuti/mount.h>
 
 #define DISK_PATH "/dvc/pata/0"
 #define PART_PATH "/dvc/pata/0p1"
 #define PARDET_PATH "/dvc/pardetr"
 #define GRUBBOOT_PATH "/dkr/install/grubboot.bin"
+#define FFSEXT2_PATH "/dkr/usr/bin/ffs-ext2"
 
 #define SECTOR_SIZE 512u
 #define PARTITION_START_LBA 2048u
@@ -372,6 +377,65 @@ int main(int argc, char** argv) {
 	if (rescan_and_check_partition() < 0) {
 		return -1;
 	}
+
+	char* ffsargs[] = {
+		"/dkr/use/bin/ffs-ext2",
+		"/dvc/pata/0p1",
+		NULL
+	};
+	
+	int ffspid = procreate(
+		FFSEXT2_PATH,
+		ffsargs, 2,
+		nullptr, 0,
+		nullptr, 0
+	);
+
+	if (ffspid < 0) {
+		printf("pinstall: could not procreate ffs-ext2\n");
+		return -1;
+	}
+
+	int ffsec = 0;
+	if (wait(ffspid, &ffsec) != 0) {
+		printf("pinstall: could not wait on ffs-ext2\n");
+		return -1;
+	}
+
+	mkdir("/pinstmnt");
+	mount("/pinstmnt", "ext2", "/dvc/pata/0p1");
+
+	if (recursive_copy("/dkr", "/pinstmnt") != 0) {
+		unmount("/pinstmnt");
+		printf("pinstall: could not copy system to disk\n");
+		return -1;
+	}
+
+	if (panutisysf_unlink("/pinstmnt/install/grubboot.bin") != 0) {
+		unmount("/pinstmnt");
+		printf("pinstall: could not unlink grubboot.bin from disk\n");
+		return -1;
+	}
+	
+	if (panutisysf_unlink("/pinstmnt/install") != 0) {
+		unmount("/pinstmnt");
+		printf("pinstall: could not unlink install folder from disk\n");
+		return -1;
+	}
+	
+	if (panutisysf_unlink("/pinstmnt/usr/bin/pinstall") != 0) {
+		unmount("/pinstmnt");
+		printf("pinstall: could not unlink pinstall from disk\n");
+		return -1;
+	}
+
+	unmount("/pinstmnt");
+
+	printf("PINSTALL: INSTALLATION SUCCESFUL\n\n");
+	printf("Now you can:\n");
+	printf("  1. remove the CD\n");
+	printf("  2. and reboot\n\n");
+	printf("you can now proceed\n");
 	
 	return 0;
 }

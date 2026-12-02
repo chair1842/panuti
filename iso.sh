@@ -33,6 +33,8 @@ restart=always
 requires=logd
 EOF
 
+touch isodir/pda/crontab
+
 cp sysroot/boot/panuti_kern isodir/boot/panuti_kern
 cp sysroot/boot/pint isodir/boot/pint
 rm -f isodir/usr/bin/*
