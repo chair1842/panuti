@@ -64,6 +64,11 @@ static void ata_irq14_handler(registers_t* regs) {
 	ide_dma_irq(&primary);
 	primary.irq_fired = true;
 	ide_read_reg(&primary, ATA_REG_STATUS);
+
+	// the task waiting on this transfer is runnable now. switching here
+	// avoids leaving it asleep until the next timer tick, which turns every
+	// disk operation into a 10ms wait at 100Hz
+	sched_schedule();
 }
 
 static void ata_irq15_handler(registers_t* regs) {
@@ -71,6 +76,8 @@ static void ata_irq15_handler(registers_t* regs) {
 	ide_dma_irq(&secondary);
 	secondary.irq_fired = true;
 	ide_read_reg(&secondary, ATA_REG_STATUS);
+
+	sched_schedule();
 }
 
 uint8_t ide_read_reg(ide_channel_t* ch, uint8_t offset) {
