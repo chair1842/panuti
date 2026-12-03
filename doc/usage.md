@@ -49,10 +49,11 @@ mount /mnt ext2 /dvc/pata/0
 ### Installation
 
 to make a 64MiB disk image (raw)  
-
 ```
 dd if=/dev/zero of=disk.img bs=64K count=1024
 ```
+
+putting the disk image in `/tmp` makes pinstall really fast
 
 then run qemu:
 
