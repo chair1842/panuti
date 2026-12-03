@@ -7,6 +7,9 @@ There are 3 options:
 - CD environment w/ hard disks
 - Disk environment
 
+you can use `-enable-kvm` if supported, or `-cpu host`.  
+just use anything that works.
+
 ## Basic (CD-ROM environment):
 
 ```
