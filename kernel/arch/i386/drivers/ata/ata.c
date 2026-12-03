@@ -411,7 +411,9 @@ static int ata_rw(ide_drive_t* drv, uint64_t lba, void* buf, size_t count, bool 
 		return BLOCK_ERR_INVAL;
 	}
 
-	bool dma = drv->dma_ok;
+	// early boot reads (the partition scan) happen before the scheduler exists,
+	// and the DMA wait path needs a task to block. use PIO until there is one
+	bool dma = drv->dma_ok && sched_current() != nullptr;
 	bool bounce = false;
 
 	if (dma) {
