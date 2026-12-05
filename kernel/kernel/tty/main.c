@@ -58,6 +58,22 @@ static void tty_path(int no, char* buf, size_t cap) {
 	buf[len] = '\0';
 }
 
+static void tty_node_path(int no, const char* node, char* buf, size_t cap) {
+	tty_path(no, buf, cap);
+
+	size_t len = strlen(buf);
+
+	if (len + 1 < cap) {
+		buf[len++] = '/';
+	}
+
+	while (*node && len + 1 < cap) {
+		buf[len++] = *node++;
+	}
+
+	buf[len] = '\0';
+}
+
 static void tty_remove_children(inode_t* dir) {
 	dirent_t* d = dir->children;
 
@@ -100,14 +116,17 @@ static void tty_destroy(tty_t* tty) {
 	tty->to_destroy = false;
 }
 
-void tty_ref(tty_t* tty) {
-	if (!tty) {
-		return;
+bool tty_ref(tty_t* tty) {
+	if (!tty || tty->refcount <= 0 || tty->to_destroy) {
+		return false;
 	}
 
 	if (tty->refcount < INT_MAX) {
 		tty->refcount++;
+		return true;
 	}
+
+	return false;
 }
 
 void tty_unref(tty_t* tty) {
@@ -139,6 +158,26 @@ tty_t* tty_create() {
 		tty_list[i].tty_no = (int)i;
 		tty_list[i].refcount = 1;
 		tty_list[i].to_destroy = false;
+
+		char node[48];
+
+		tty_node_path((int)i, "tty", node, sizeof(node));
+		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_node_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
+
+		tty_node_path((int)i, "in", node, sizeof(node));
+		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_in_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
+
+		tty_node_path((int)i, "out", node, sizeof(node));
+		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_out_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
 
 		return &tty_list[i];
 	}

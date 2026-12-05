@@ -4,16 +4,20 @@
 #define _KERNEL_TTY_H
 
 #include <stdint.h>
+#include <kernel/handle/registry.h>
 
 typedef struct tty {
 	int tty_no;
 	int refcount;
 	bool to_destroy;
+
+	char in_path[REG_MAX_NAME_LEN];
+	char out_path[REG_MAX_NAME_LEN];
 } tty_t;
 
 void tty_init();
 tty_t* tty_create();
 void tty_unref(tty_t* tty);
-void tty_ref(tty_t* tty);
+bool tty_ref(tty_t* tty);
 
 #endif
