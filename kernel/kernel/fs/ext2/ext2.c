@@ -1638,10 +1638,33 @@ static int ext2_readdir(void* fs_impl, inode_t* dir, dirent_entry_t* out, size_t
 
 		ext2_dirent_hdr_t d;
 		uint32_t hdr_len = ext2_dirent_hdr_len(fs);
+		int st = ext2_dirent_at(fs, fs->dir_buf, in_block, &d);
+		if (st != 1) {
+			uint32_t scan = 0;
+			bool recovered = false;
 
-		if (ext2_dirent_at(fs, fs->dir_buf, in_block, &d) != 1) {
-			fs->cached_dir_block = 0;
-			*cursor = ((uint64_t)block_index + 1) * fs->block_size;
+			while (scan < fs->block_size) {
+				ext2_dirent_hdr_t r;
+
+				if (ext2_dirent_at(fs, fs->dir_buf, scan, &r) != 1) {
+					break;
+				}
+
+				uint32_t next_scan = scan + r.rec_len;
+				if (in_block >= scan && in_block < next_scan) {
+					*cursor = ((uint64_t)block_index * fs->block_size) + next_scan;
+					recovered = true;
+					break;
+				}
+
+				scan = next_scan;
+			}
+
+			if (!recovered) {
+				fs->cached_dir_block = 0;
+				*cursor = ((uint64_t)block_index + 1) * fs->block_size;
+			}
+			
 			continue;
 		}
 
