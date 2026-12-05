@@ -2,6 +2,7 @@
 
 #include <kernel/handle/registry.h>
 #include <kernel/sched/task.h>
+#include <kernel/tty.h>
 #include <stdio.h>
 #include <kernel/txmcon.h>
 #include <kernel/sched/sched.h>
@@ -44,6 +45,7 @@ void kernel_main(void) {
 	registry_mkdir("/sys");
 
 	registry_mkdir("/tty");
+	tty_init();
 
 	meminfo_init();
 	proc_init();
