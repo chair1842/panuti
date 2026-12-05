@@ -2,9 +2,14 @@
 
 #include "status.h"
 
-#include <kernel/txmcon.h>
 #include <stdint.h>
 #include <stdio.h>
+
+#define COLOR_BLACK 0
+#define COLOR_GREEN 2
+#define COLOR_RED 4
+#define COLOR_LIGHT_BROWN 14
+#define COLOR_LIGHT_GREY 7
 
 static void set_attr(uint8_t attr) {
 	printf("\033A%c", (char)attr);
@@ -15,8 +20,8 @@ static void reset_attr(void) {
 }
 
 static void status_step(const char* name, bool ok) {
-	uint8_t good = (uint8_t)ANSI_COLOR_GREEN;
-	uint8_t bad = (uint8_t)ANSI_COLOR_RED;
+	uint8_t good = (uint8_t)COLOR_GREEN;
+	uint8_t bad = (uint8_t)COLOR_RED;
 
 	set_attr(ok ? good : bad);
 	printf("[ %s ]", ok ? "DONE" : "FAIL");
@@ -41,7 +46,7 @@ void pint_shutdown_target(const char* name, bool ok) {
 }
 
 void pint_banner(void) {
-	set_attr((uint8_t)(ANSI_COLOR_BLACK | (ANSI_COLOR_LIGHT_GREY << 4)));
+	set_attr((uint8_t)(COLOR_BLACK | (COLOR_LIGHT_GREY << 4)));
 	printf("\nwelcome to panuti\n\n");
 	reset_attr();
 }

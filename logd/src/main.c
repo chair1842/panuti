@@ -2,7 +2,6 @@
 
 #include "logd.h"
 
-#include <kernel/txmcon.h>
 #include <panuti/errno.h>
 #include <panuti/handle.h>
 #include <panuti/process.h>
@@ -15,6 +14,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+
+#define COLOR_RED 4
+#define COLOR_LIGHT_BROWN 14
 
 #define CONSOLE_PATH "/dvc/console"
 #define WAIT_CS 1000
@@ -74,12 +76,12 @@ static void console_reset(int fd) {
 
 static bool console_level_start(int fd, char level) {
 	if (level == 'W') {
-		console_set_color(fd, (uint8_t)ANSI_COLOR_LIGHT_BROWN);
+		console_set_color(fd, (uint8_t)COLOR_LIGHT_BROWN);
 		return true;
 	}
 
 	if (level == 'E') {
-		console_set_color(fd, (uint8_t)ANSI_COLOR_RED);
+		console_set_color(fd, (uint8_t)COLOR_RED);
 		return true;
 	}
 
