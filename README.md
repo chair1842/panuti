@@ -30,13 +30,14 @@ a unix-inspired hobbyist OS
 
 so moral of the story is to not mount at foot.
 
-## 0.5 Items
+## 0.5 Progress
 
 - tty subsystem (no it's not the same as `/dvc/console`)
 - vga framebuffer
 - framebuffer console
 - realtek RTL8139 driver
 - internet (so fucking vague)
+- SATA + AHCI
 
 i hope i get more shit to work on other than these. like side studs or something.
 
