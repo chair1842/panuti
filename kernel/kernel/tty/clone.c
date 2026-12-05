@@ -5,11 +5,13 @@
 #include <kernel/handle/registry.h>
 #include <kernel/memman/slab.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "tty_internal.h"
 
 typedef struct tty_clone_handle {
 	tty_t* tty;
+	size_t off;
 } tty_clone_handle_t;
 
 static int tty_clone_open(void* impl, void** out_impl) {
@@ -21,6 +23,7 @@ static int tty_clone_open(void* impl, void** out_impl) {
 	}
 
 	h->tty = nullptr;
+	h->off = 0;
 	*out_impl = h;
 
 	return 0;
@@ -39,7 +42,20 @@ static int tty_clone_read(void* impl, void* buf, size_t len) {
 		}
 	}
 
-	return (int)tty_number_text(h->tty->tty_no, buf, len);
+	char text[16];
+	size_t total = tty_number_text(h->tty->tty_no, text, sizeof(text));
+
+	if (h->off >= total) {
+		return 0;
+	}
+
+	size_t avail = total - h->off;
+	size_t n = avail < len ? avail : len;
+
+	memcpy(buf, text + h->off, n);
+	h->off += n;
+
+	return (int)n;
 }
 
 static int tty_clone_close(void* impl, struct task* self) {
