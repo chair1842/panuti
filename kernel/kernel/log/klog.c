@@ -2,7 +2,7 @@
 
 #include <kernel/klog.h>
 #include <kernel/kmsg.h>
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <kernel/serial/uart.h>

@@ -3,7 +3,7 @@
 #include <kernel/handle/registry.h>
 #include <kernel/sched/task.h>
 #include <stdio.h>
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #include <kernel/sched/sched.h>
 #include <kernel/klog.h>
 #include <kernel/kmsg.h>
@@ -42,6 +42,8 @@ void kernel_main(void) {
 	registry_mkdir("/dvc/time");
 	
 	registry_mkdir("/sys");
+
+	registry_mkdir("/tty");
 
 	meminfo_init();
 	proc_init();

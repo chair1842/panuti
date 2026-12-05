@@ -2,7 +2,7 @@
 
 #include "logd.h"
 
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #include <panuti/errno.h>
 #include <panuti/handle.h>
 #include <panuti/process.h>

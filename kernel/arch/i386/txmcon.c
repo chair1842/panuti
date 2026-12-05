@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #include <kernel/beepr.h>
 
 #include "vga.h"

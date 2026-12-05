@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 #if defined(__is_libk)
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #else
 #include <panuti/syscall/syscallsf.h>
 #endif

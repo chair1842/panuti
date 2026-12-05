@@ -3,7 +3,7 @@
 #include <kernel/handle/handle.h>
 #include <kernel/handle/registry.h>
 #include "console.h"
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 
 static int console_write(void* impl, const void* buf, size_t len) {
 	(void)impl;

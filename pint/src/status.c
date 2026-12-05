@@ -2,7 +2,7 @@
 
 #include "status.h"
 
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #include <stdint.h>
 #include <stdio.h>
 

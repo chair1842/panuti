@@ -2,7 +2,7 @@
 
 #include <kernel/kpanic.h>
 #include <kernel/cpu.h>
-#include <kernel/tty.h>
+#include <kernel/txmcon.h>
 #include <stdarg.h>
 #include <stdio.h>
 
