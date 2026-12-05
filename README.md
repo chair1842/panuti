@@ -29,7 +29,16 @@ a unix-inspired hobbyist OS
 - mounting on a subdir of a mount is not allowed. so no `/mnt1/mnt2`
 
 so moral of the story is to not mount at foot.
-that's all i can think about :)
+
+## 0.5 Items
+
+- tty subsystem (no it's not the same as `/dvc/console`)
+- vga framebuffer
+- framebuffer console
+- realtek RTL8139 driver
+- internet (so fucking vague)
+
+i hope i get more shit to work on other than these. like side studs or something.
 
 ## Projects
 
