@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-#ifndef _KERNEL_TTY_H
-#define _KERNEL_TTY_H
+#ifndef _KERNEL_TXMCON_H
+#define _KERNEL_TXMCON_H
 
 #include <stddef.h>
 #include <stdint.h>
