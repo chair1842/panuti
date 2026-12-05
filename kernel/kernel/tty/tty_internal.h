@@ -4,9 +4,11 @@
 #define _KERNEL_TTY_INTERNAL_H
 
 #include <kernel/handle/handle.h>
+#include <kernel/tty.h>
 #include <stddef.h>
 
 void tty_clone_init(void);
+void tty_dvc_reset(tty_t* tty);
 size_t tty_number_text(int no, char* buf, size_t cap);
 
 extern const handle_ops_t tty_node_ops;

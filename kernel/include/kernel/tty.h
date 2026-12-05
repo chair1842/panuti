@@ -3,6 +3,7 @@
 #ifndef _KERNEL_TTY_H
 #define _KERNEL_TTY_H
 
+#include <kernel/handle/handle.h>
 #include <stdint.h>
 #include <kernel/handle/registry.h>
 
@@ -13,6 +14,9 @@ typedef struct tty {
 
 	char in_path[REG_MAX_NAME_LEN];
 	char out_path[REG_MAX_NAME_LEN];
+
+	handle_t in_dvc;
+	handle_t out_dvc;
 } tty_t;
 
 void tty_init();

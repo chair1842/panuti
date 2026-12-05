@@ -96,6 +96,7 @@ static void tty_remove_children(inode_t* dir) {
 
 static void tty_destroy(tty_t* tty) {
 	tty->to_destroy = true;
+	tty_dvc_reset(tty);
 
 	char path[32];
 	tty_path(tty->tty_no, path, sizeof(path));

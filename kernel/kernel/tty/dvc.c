@@ -108,10 +108,20 @@ static int tty_node_close(void* impl, struct task* self) {
 	return 0;
 }
 
+static int tty_node_write(void* impl, const void* buf, size_t len) {
+	tty_t* tty = impl;
+
+	if (!tty->out_dvc.ops || !tty->out_dvc.ops->write) {
+		return -1;
+	}
+
+	return tty->out_dvc.ops->write(tty->out_dvc.impl, buf, len);
+}
+
 const handle_ops_t tty_node_ops = {
 	.open = tty_node_open,
 	.read = op_not_supported_rw,
-	.write = op_not_supported_w,
+	.write = tty_node_write,
 	.activate = op_not_supported_act,
 	.ready = op_not_supported_rdy,
 	.resize = op_not_supported_resize,
@@ -128,6 +138,26 @@ typedef struct tty_path_handle {
 
 static char* tty_path_field(tty_t* tty, bool out) {
 	return out ? tty->out_path : tty->in_path;
+}
+
+static void tty_handle_clear(handle_t* h) {
+	if (h->inode) {
+		inode_unref(h->inode);
+	}
+
+	h->type = INODE_NONE;
+	h->impl = nullptr;
+	h->ops = nullptr;
+	h->inode = nullptr;
+}
+
+void tty_dvc_reset(tty_t* tty) {
+	if (!tty) {
+		return;
+	}
+
+	tty_handle_clear(&tty->in_dvc);
+	tty_handle_clear(&tty->out_dvc);
 }
 
 static int tty_path_open(tty_t* tty, void** out_impl) {
@@ -176,9 +206,46 @@ static int tty_path_write(void* impl, const void* buf, size_t len, bool out) {
 		return -1;
 	}
 
-	char* path = tty_path_field(h->tty, out);
+	char path[REG_MAX_NAME_LEN];
 	memcpy(path, buf, len);
+
+	while (len > 0) {
+		char c = path[len - 1];
+
+		if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+			break;
+		}
+
+		len--;
+	}
+
 	path[len] = '\0';
+
+	char* field = tty_path_field(h->tty, out);
+	handle_t* dvc = out ? &h->tty->out_dvc : &h->tty->in_dvc;
+
+	if (len == 0) {
+		tty_handle_clear(dvc);
+		field[0] = '\0';
+		h->pos = 0;
+		return 0;
+	}
+
+	handle_t built = {0};
+
+	if (!handle_build(path, &built) || !built.ops) {
+		if (built.inode) {
+			inode_unref(built.inode);
+		}
+
+		return -1;
+	}
+
+	tty_handle_clear(dvc);
+	*dvc = built;
+
+	memcpy(field, path, len);
+	field[len] = '\0';
 
 	h->pos = 0;
 
