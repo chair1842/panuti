@@ -49,6 +49,7 @@ typedef struct inode {
 	dirent_t* children;
 
 	struct mount* mnt;
+	struct inode* parent;
 } inode_t;
 
 void registry_init(void);

@@ -47,16 +47,21 @@ int32_t syshandler_getcwd(uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
 	size_t packed = 0;
 
 	while (cur != root) {
-		dirent_t* up = registry_finddirent(cur, "..", 2);
-		if (!up || up->inode == cur) {
-			break; // reached the root via its self-loop
+		inode_t* named = cur;
+		inode_t* parent = cur->parent;
+
+		if (cur->mnt && cur->mnt->root == cur) {
+			named = cur->mnt->mountpoint;
+			parent = named->parent;
 		}
 
-		inode_t* parent = up->inode;
+		if (!parent) {
+			break;
+		}
 
 		dirent_t* self = nullptr;
 		for (dirent_t* d = parent->children; d; d = d->next) {
-			if (d->inode == cur) {
+			if (d->inode == named) {
 				self = d;
 				break;
 			}

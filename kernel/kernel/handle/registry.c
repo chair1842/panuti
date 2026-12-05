@@ -40,6 +40,7 @@ inode_t* registry_inode_alloc(inode_type_t type) {
 	in->impl = nullptr;
 	in->ops = nullptr;
 	in->children = nullptr;
+	in->parent = nullptr;
 	in->mnt = nullptr;
 	
 	inode_count++;
@@ -139,6 +140,10 @@ dirent_t* registry_linkdirent(inode_t* dir, const char* name, size_t len, inode_
 	if (target != dir) {
 		inode_ref(target);
 	}
+
+	if (!is_dot_name(name, len)) {
+		target->parent = dir;
+	}
 	
 	return d;
 }
@@ -212,17 +217,17 @@ static inode_t* walk(inode_t* start, const char* path, bool create_last, inode_t
 		bool crossed_out = false;
 
 		if (cmnt) {
-			// inside a mounted filesystem: resolve through the mount
-			if (len == 2 && seg_start[0] == '.' && seg_start[1] == '.' && current == cmnt->root) {
-				// '..' at the mount root has no on-disk parent to follow, so it
-				// crosses back over the boundary. it has to land on the parent of
-				// the mountpoint, not on the mountpoint itself: returning the
-				// cover would drop us inside the directory we are mounted over,
-				// so '/mnt/..' could never climb back out to '/'. every namespace
-				// directory gets a '..' pointing at its parent, so follow that.
-				dirent_t* up = registry_finddirent(cmnt->mountpoint, "..", 2);
-				child = up ? up->inode : cmnt->mountpoint;
+			bool self = (len == 1 && seg_start[0] == '.');
+			bool up = (len == 2 && seg_start[0] == '.' && seg_start[1] == '.');
+
+			if (up && current == cmnt->root) {
+				dirent_t* parent = registry_finddirent(cmnt->mountpoint, "..", 2);
+				child = parent ? parent->inode : cmnt->mountpoint;
 				crossed_out = true;
+			} else if (self) {
+				child = current;
+			} else if (up && current->parent) {
+				child = current->parent;
 			} else if (cmnt->fs_ops->lookup) {
 				child = cmnt->fs_ops->lookup(cmnt->fs_impl, current, seg_start, len);
 				if (child) {
@@ -517,6 +522,10 @@ static void registry_destroy(inode_t* inode) {
 		dirent_t* d = inode->children;
 		while (d) {
 			dirent_t* next = d->next;
+			if (d->inode && d->inode != inode && d->inode->parent == inode) {
+				d->inode->parent = nullptr;
+			}
+			
 			dirent_put(d, d->inode != inode);
 			d = next;
 		}
@@ -603,6 +612,14 @@ static dirent_t* dirent_detach(inode_t* dir, const char* name, size_t len) {
 			}
 			
 			curr->next = nullptr;
+			if (curr->inode &&
+				curr->inode->type == INODE_DIR &&
+				curr->inode->parent == dir &&
+				!is_dot_name(curr->name, curr->name_len)
+			) {
+				curr->inode->parent = nullptr;
+			}
+			
 			return curr;
 		}
 		prev = curr;

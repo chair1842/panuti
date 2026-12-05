@@ -66,6 +66,9 @@ int mount_attach(struct inode* mountpoint, const fs_ops_t* fs_ops, void* fs_impl
 	m->refcount = 0;
 	m->next = nullptr;
 
+	root->parent = mountpoint;
+	root->mnt = m;
+
 	inode_ref(mountpoint);
 	inode_ref(root);
 	klog(KLOG_INFO, "mount: id=%u mp=%p root=%p\n", m->id, mountpoint, root);
@@ -113,6 +116,7 @@ int mount_detach(struct inode* mountpoint) {
 		// the drop, so a destroy triggered by the last reference does not see
 		// a stale mount
 		root->mnt = nullptr;
+		root->parent = nullptr;
 	}
 	if (mountpoint_inode) {
 		// just in case a walk ever left a stale pointer on the cover
