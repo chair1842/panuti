@@ -577,6 +577,15 @@ static int install_stream(task_t* caller, int fd, handle_t* dest) {
 	return 0;
 }
 
+static void inherit_stream(const handle_t* src, handle_t* dest) {
+	*dest = *src;
+	if (dest->type == INODE_PIPE) {
+		pipe_end_ref((pipe_end_t*)dest->impl);
+	} else if (dest->inode) {
+		inode_ref(dest->inode);
+	}
+}
+
 static bool shebang_space(uint8_t c) {
 	return c == ' ' || c == '\t';
 }
@@ -784,25 +793,56 @@ pid_t task_procreate(task_t* caller, const procreate_args_t* args) {
 		goto fail_task;
 	}
 
-	for (int i = 0; i < args->no_in_streams; i++) {
-		if (install_stream(caller, args->in_streams[i], &t->in_streams[i]) != 0) {
-			rc = PANUTIERRNO_BADFD;
-			goto fail_task;
+	if (args->no_in_streams == 0) {
+		for (int i = 0; i < t->no_in_streams; i++) {
+			stream_unref(&t->in_streams[i]);
+			t->in_streams[i] = (handle_t){0};
 		}
-		t->no_in_streams = i + 1;
+		
+		t->no_in_streams = 0;
+
+		for (int i = 0; i < caller->no_in_streams && i < MAX_STREAMS; i++) {
+			inherit_stream(&caller->in_streams[i], &t->in_streams[i]);
+			t->no_in_streams = i + 1;
+		}
+	} else {
+		for (int i = 0; i < args->no_in_streams; i++) {
+			if (install_stream(caller, args->in_streams[i], &t->in_streams[i]) != 0) {
+				rc = PANUTIERRNO_BADFD;
+				goto fail_task;
+			}
+			
+			t->no_in_streams = i + 1;
+		}
 	}
 
-	for (int i = 0; i < args->no_out_streams; i++) {
-		if (install_stream(caller, args->out_streams[i], &t->out_streams[i]) != 0) {
-			rc = PANUTIERRNO_BADFD;
-			goto fail_task;
+	if (args->no_out_streams == 0) {
+		for (int i = 0; i < t->no_out_streams; i++) {
+			stream_unref(&t->out_streams[i]);
+			t->out_streams[i] = (handle_t){0};
 		}
-		t->no_out_streams = i + 1;
+		
+		t->no_out_streams = 0;
+
+		for (int i = 0; i < caller->no_out_streams && i < MAX_STREAMS; i++) {
+			inherit_stream(&caller->out_streams[i], &t->out_streams[i]);
+			t->no_out_streams = i + 1;
+		}
+	} else {
+		for (int i = 0; i < args->no_out_streams; i++) {
+			if (install_stream(caller, args->out_streams[i], &t->out_streams[i]) != 0) {
+				rc = PANUTIERRNO_BADFD;
+				goto fail_task;
+			}
+			
+			t->no_out_streams = i + 1;
+		}
 	}
 
 	if (exec_argv_owned) {
 		kfree(exec_argv);
 	}
+	
 	kfree(shebang_interp);
 	kfree(shebang_arg);
 
