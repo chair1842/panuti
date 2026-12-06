@@ -9,7 +9,6 @@
 #include "uacpi_types.h"
 #else
 
-#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdarg.h>

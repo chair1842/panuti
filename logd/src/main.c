@@ -10,7 +10,6 @@
 #include <panuti/stat.h>
 #include <panuti/syscall/syscallsf.h>
 #include <stdarg.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

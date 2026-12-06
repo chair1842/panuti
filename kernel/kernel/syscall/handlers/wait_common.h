@@ -8,7 +8,6 @@
 #include <kernel/mem/usr.h>
 #include <kernel/irq.h>
 #include <panuti/errno.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 static inline int32_t wait_commit_pids(task_t* caller, const pid_t* user_pids, uint32_t count) {

@@ -9,7 +9,6 @@
 #include <kernel/sched/task.h>
 #include <kernel/sched/wait.h>
 #include <stddef.h>
-#include <stdbool.h>
 #include <panuti/kbd.h>
 
 #define TTY_RING 64

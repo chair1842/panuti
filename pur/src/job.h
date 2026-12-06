@@ -4,7 +4,6 @@
 #define PUR_JOB_H
 
 #include <panuti/process.h>
-#include <stdbool.h>
 
 // Background pids are kept on the heap until waitp_many() reports that they
 // exited. The table keeps its capacity between prompts.

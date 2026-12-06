@@ -4,7 +4,6 @@
 #include <kernel/handle/registry.h>
 #include <kernel/beepr.h>
 #include <panuti/errno.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "kdev.h"

@@ -3,7 +3,6 @@
 #ifndef _CONWAY_LIFE_H
 #define _CONWAY_LIFE_H
 
-#include <stdbool.h>
 #include <stddef.h>
 
 #define LIFE_W 80

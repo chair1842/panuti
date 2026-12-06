@@ -3,7 +3,6 @@
 #include <logd/logd.h>
 
 #include <panuti/handle.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>

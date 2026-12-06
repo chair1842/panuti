@@ -8,7 +8,6 @@
 #include <kernel/memman/slab.h>
 #include <panuti/errno.h>
 #include <panuti/inode_type.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

@@ -3,7 +3,6 @@
 #ifndef _PANUTI_MOUSE_H
 #define _PANUTI_MOUSE_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #if defined(__cplusplus)

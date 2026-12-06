@@ -5,7 +5,6 @@
 #include <kernel/klog.h>
 #include <kernel/irq.h>
 #include <kernel/memman/layout.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 

@@ -5,7 +5,6 @@
 
 #include <kernel/serial/uart.h>
 #include <kernel/serial/core.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 #define UART_IRQ_COM1 4

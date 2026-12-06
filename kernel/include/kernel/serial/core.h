@@ -3,7 +3,6 @@
 #ifndef _KERNEL_SERIAL_CORE_H
 #define _KERNEL_SERIAL_CORE_H
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

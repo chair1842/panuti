@@ -11,7 +11,6 @@
 #include <kernel/pci.h>
 #include <kernel/sched/sched.h>
 #include <kernel/timer.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <uacpi/kernel_api.h>

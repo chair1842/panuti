@@ -4,7 +4,6 @@
 #define _KERNEL_HANDLE_POINT_H
 
 #include <stdint.h>
-#include <stdbool.h>
 #include <kernel/handle/handle.h>
 #include <kernel/sched/wait.h>
 

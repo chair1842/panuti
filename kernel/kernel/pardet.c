@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <kernel/pardet.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>

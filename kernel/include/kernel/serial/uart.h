@@ -4,7 +4,6 @@
 #define _KERNEL_SERIAL_UART_H
 
 #include <kernel/serial/core.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 #define UART_COM1_BASE 0x3F8

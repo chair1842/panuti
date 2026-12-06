@@ -3,7 +3,6 @@
 #include "eval.h"
 
 #include <limits.h>
-#include <stdbool.h>
 
 #define CALC_MAX_DEPTH 64
 

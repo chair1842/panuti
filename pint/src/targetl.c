@@ -3,8 +3,6 @@
 #include "targetl.h"
 #include "pint.h"
 #include "targetreg.h"
-
-#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

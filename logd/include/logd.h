@@ -3,7 +3,6 @@
 #ifndef LOGD_H
 #define LOGD_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #define LOGD_PIPE_PATH "/svc/log/in"

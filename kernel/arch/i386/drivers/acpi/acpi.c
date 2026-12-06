@@ -6,7 +6,6 @@
 #include <kernel/handle/registry.h>
 #include <kernel/klog.h>
 #include <kernel/memman/tempmap.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <uacpi/event.h>
