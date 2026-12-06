@@ -5,7 +5,6 @@
 #include "status.h"
 #include "targetreg.h"
 #include "targetl.h"
-#include <stdio.h>
 #include <panuti/mount.h>
 #include <panuti/process.h>
 #include <panuti/registry.h>
@@ -85,7 +84,7 @@ static int dkrmount_run() {
 }
 
 static void shutdown_warn() {
-	printf("in 30 seconds the machine will poweroff\n");
+	pint_printf("in 30 seconds the machine will poweroff\n");
 	sleep(3000);
 	pwerop_shutdown();
 }
@@ -122,6 +121,9 @@ int main() {
 	pint_banner();
 
 	shutdown_watch_init();
+
+	bool tty_ok = pint_tty_init();
+	pint_step("tty init", tty_ok);
 
 	if (!graph_targ_start()) {
 		pint_step("graph start", false);

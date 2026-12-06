@@ -3,7 +3,7 @@
 #include "status.h"
 
 #include <stdint.h>
-#include <stdio.h>
+#include "runners.h"
 
 #define COLOR_BLACK 0
 #define COLOR_GREEN 2
@@ -12,11 +12,11 @@
 #define COLOR_LIGHT_GREY 7
 
 static void set_attr(uint8_t attr) {
-	printf("\033A%c", (char)attr);
+	pint_printf("\033A%c", (char)attr);
 }
 
 static void reset_attr(void) {
-	printf("\033R");
+	pint_printf("\033R");
 }
 
 static void status_step(const char* name, bool ok) {
@@ -24,9 +24,9 @@ static void status_step(const char* name, bool ok) {
 	uint8_t bad = (uint8_t)COLOR_RED;
 
 	set_attr(ok ? good : bad);
-	printf("[ %s ]", ok ? "DONE" : "FAIL");
+	pint_printf("[ %s ]", ok ? "DONE" : "FAIL");
 	reset_attr();
-	printf(" %s\n", name ? name : "");
+	pint_printf(" %s\n", name ? name : "");
 }
 
 void pint_step(const char* name, bool ok) {
@@ -47,10 +47,10 @@ void pint_shutdown_target(const char* name, bool ok) {
 
 void pint_banner(void) {
 	set_attr((uint8_t)(COLOR_BLACK | (COLOR_LIGHT_GREY << 4)));
-	printf("\nwelcome to panuti\n\n");
+	pint_printf("\nwelcome to panuti\n\n");
 	reset_attr();
 }
 
 void pint_clear(void) {
-	printf("\f");
+	pint_printf("\f");
 }

@@ -19,4 +19,9 @@ bool shutdownt_service(target_t* target);
 
 void service_supervise(void);
 
+bool pint_tty_init(void);
+int pint_tty_in(void);
+int pint_tty_out(void);
+int pint_printf(const char* fmt, ...);
+
 #endif

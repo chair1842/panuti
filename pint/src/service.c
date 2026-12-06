@@ -6,6 +6,8 @@
 #include <panuti/process.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+#include <panuti/handle.h>
 
 #define SERVICE_WAIT_MAX 64
 
@@ -44,7 +46,14 @@ static bool spawn_service(service_record_t* record) {
 		return false;
 	}
 
-	pid_t pid = procreate(target->exec, target->argv, (int)target->argc, NULL, 0, NULL, 0);
+	int in_fd = pint_tty_in();
+	int out_fd = pint_tty_out();
+	int* in_streams = in_fd >= 0 ? &in_fd : NULL;
+	int* out_streams = out_fd >= 0 ? &out_fd : NULL;
+	int in_count = in_fd >= 0 ? 1 : 0;
+	int out_count = out_fd >= 0 ? 1 : 0;
+
+	pid_t pid = procreate(target->exec, target->argv, (int)target->argc, in_streams, in_count, out_streams, out_count);
 	if ((int32_t)pid < 0) {
 		target->state = TARGSTATE_FAILED;
 		target->pid = 0;
