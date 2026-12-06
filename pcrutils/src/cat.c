@@ -11,6 +11,8 @@
 #define CAT_BUFSZ 128
 
 static bool only_out0 = false;
+static bool last_newline = true;
+static bool had_output = false;
 
 static const char HELP[] =
 	"cat - a pcrutils utility\n\n"
@@ -50,6 +52,9 @@ static int copy_in(int no_streams) {
 			failed = 1;
 			break;
 		}
+
+		last_newline = buf[n - 1] == '\n';
+		had_output = true;
 	}
 
 	return failed ? -1 : 0;
@@ -87,6 +92,9 @@ static int copy_file(int no_streams, const char* path) {
 			failed = 1;
 			break;
 		}
+
+		last_newline = buf[n - 1] == '\n';
+		had_output = true;
 	}
 
 	handle_close(fd);
@@ -125,13 +133,23 @@ int main(int argc, char** argv) {
 	}
 
 	if (first == argc) {
-		return copy_in(no_streams);
+		int rc = copy_in(no_streams);
+		if (rc == 0 && had_output && !last_newline) {
+			pcr_output(no_streams, "\n", 1, only_out0);
+		}
+		return rc;
 	}
 
 	int failed = 0;
 
 	for (int i = first; i < argc; i++) {
 		if (copy_file(no_streams, argv[i]) != 0) {
+			failed = 1;
+		}
+	}
+
+	if (failed == 0 && had_output && !last_newline) {
+		if (pcr_output(no_streams, "\n", 1, only_out0) != 0) {
 			failed = 1;
 		}
 	}

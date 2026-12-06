@@ -8,6 +8,8 @@
 #include <pcrutils/pcrutils.h>
 
 static bool broadcast = true;
+static bool last_newline = true;
+static bool had_output = false;
 
 static const char HELP[] =
 	"in - a pcrutils utility\n\n"
@@ -52,9 +54,19 @@ static int out_file(int no_streams, const char* path) {
 			failed = 1;
 			break;
 		}
+
+		last_newline = buf[n - 1] == '\n';
+		had_output = true;
 	}
 
 	handle_close(fd);
+
+	if (failed == 0 && had_output && !last_newline) {
+		if (pcr_output(no_streams, "\n", 1, !broadcast) != 0) {
+			return -1;
+		}
+	}
+
 	return failed ? -1 : 0;
 }
 
