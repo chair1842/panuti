@@ -32,7 +32,7 @@ so moral of the story is to not mount at foot.
 
 ## 0.5 Progress
 
-- tty subsystem (no it's not the same as `/dvc/console`)
+- ~~tty subsystem~~ (i just have to migrate & fix sum stuff)
 - vga framebuffer
 - framebuffer console
 - realtek RTL8139 driver
