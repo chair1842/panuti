@@ -7,6 +7,11 @@
 #include <stdint.h>
 #include <kernel/handle/registry.h>
 
+typedef enum tty_mode {
+	TTYM_COOKED,
+	TTYM_RAW
+} tty_mode_t;
+
 typedef struct tty {
 	int tty_no;
 	int refcount;
@@ -17,6 +22,8 @@ typedef struct tty {
 
 	handle_t in_dvc;
 	handle_t out_dvc;
+	
+	tty_mode_t mode;
 } tty_t;
 
 void tty_init();

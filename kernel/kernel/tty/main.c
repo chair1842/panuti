@@ -180,6 +180,12 @@ tty_t* tty_create() {
 			return nullptr;
 		}
 
+		tty_node_path((int)i, "mode", node, sizeof(node));
+		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_mode_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
+
 		return &tty_list[i];
 	}
 
