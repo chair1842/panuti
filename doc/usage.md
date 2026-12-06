@@ -7,7 +7,6 @@ There are 3 options:
 - CD environment w/ hard disks
 - Disk environment
 
-you can use `-enable-kvm` if supported, or `-cpu host`.  
 just use anything that works.
 
 ## Basic (CD-ROM environment):
@@ -77,8 +76,19 @@ after that, to go into the disk environment, just remove the `-cdrom` argument.
 qemu-system-i386 -drive file=disk.img,format=raw,index=0,media=disk
 ```
 
-## Usage
+### Usage
 
 ```
 qemu-system-i386 -drive file=disk.img,format=raw,index=0,media=disk
+```
+
+## QEMU options
+
+you can use `-enable-kvm` if supported, or `-cpu host` for speed or smtyh.  
+idk.
+
+### PC Speaker
+
+```
+-audiodev pipewire,id=spk0 -machine pcspk-audiodev=spk0
 ```
