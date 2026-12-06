@@ -741,7 +741,7 @@ int main(int argc, char** argv) {
 			return -1;
 	}
 
-	int kbd = handle_open("/dvc/kbd/raw");
+	int kbd = handle_open("/dvc/kbd");
 	if (kbd < 0) {
 		printf("nib: keyboard cannot be opened\n");
 		editor_free();

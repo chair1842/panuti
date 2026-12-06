@@ -51,6 +51,6 @@ static const handle_ops_t kbd_raw_ops = {
 	.close = kbd_raw_close,
 };
 
-void kbd_raw_init(void) {
-	registry_add("/dvc/kbd/raw", INODE_DVC, nullptr, &kbd_raw_ops);
+void kbd_init(void) {
+	registry_add("/dvc/kbd", INODE_DVC, nullptr, &kbd_raw_ops);
 }

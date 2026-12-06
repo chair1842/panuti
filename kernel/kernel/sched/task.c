@@ -58,14 +58,6 @@ static void task_init_default_streams(task_t* t) {
 
 	t->no_out_streams = 0;
 	t->no_in_streams = 0;
-
-	if (handle_build("/dvc/console", &t->out_streams[0])) {
-		t->no_out_streams = 1;
-	}
-
-	if (handle_build("/dvc/kbd/line", &t->in_streams[0])) {
-		t->no_in_streams = 1;
-	}
 }
 
 static bool task_waits_on(const task_t* t, pid_t pid) {
@@ -638,6 +630,7 @@ static int shebang_parse(const void* data, size_t size, char** interp_out, char*
 	if (!interp) {
 		return -1;
 	}
+	
 	memcpy(interp, p + interp_start, interp_len);
 	interp[interp_len] = '\0';
 
@@ -648,6 +641,7 @@ static int shebang_parse(const void* data, size_t size, char** interp_out, char*
 			kfree(interp);
 			return -1;
 		}
+		
 		memcpy(arg, p + arg_start, arg_len);
 		arg[arg_len] = '\0';
 	}

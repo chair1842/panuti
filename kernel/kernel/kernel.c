@@ -17,7 +17,6 @@
 #include <kernel/pardet.h>
 #include <kernel/cpu.h>
 #include "drivers/console/console.h"
-#include "drivers/ramblock/ramblock.h"
 #include "drivers/kdev/kdev.h"
 #include "drivers/time/time.h"
 #include <kernel/kbd/dvc.h>
@@ -52,8 +51,7 @@ void kernel_main(void) {
 	
 	console_register();
 	
-	kbd_line_init();
-	kbd_raw_init();
+	kbd_init();
 
 	mouse_dvc_init();
 	
