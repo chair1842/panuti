@@ -512,3 +512,117 @@ const handle_ops_t tty_mode_ops = {
 	.seek = op_seek_ignore,
 	.close = tty_mode_close,
 };
+
+// echo node section
+
+typedef struct tty_echo_handle {
+	tty_t* tty;
+	size_t pos;
+} tty_echo_handle_t;
+
+static const char* tty_echo_name(bool echo) {
+	return echo ? "true" : "false";
+}
+
+static int tty_echo_open(void* impl, void** out_impl) {
+	tty_t* tty = impl;
+
+	if (!tty_ref(tty)) {
+		return -1;
+	}
+
+	tty_echo_handle_t* h = kmalloc(sizeof(*h), alignof(tty_echo_handle_t));
+	if (!h) {
+		tty_unref(tty);
+		return -1;
+	}
+
+	h->tty = tty;
+	h->pos = 0;
+	*out_impl = h;
+
+	return 0;
+}
+
+static int tty_echo_read(void* impl, void* buf, size_t len) {
+	tty_echo_handle_t* h = impl;
+	if (!h) {
+		return -1;
+	}
+
+	const char* text = tty_echo_name(h->tty->echo);
+	size_t total = strlen(text);
+
+	if (h->pos >= total) {
+		return 0;
+	}
+
+	size_t avail = total - h->pos;
+	size_t n = avail < len ? avail : len;
+
+	memcpy(buf, text + h->pos, n);
+	h->pos += n;
+
+	return (int)n;
+}
+
+static int tty_echo_write(void* impl, const void* buf, size_t len) {
+	tty_echo_handle_t* h = impl;
+	if (!h) {
+		return -1;
+	}
+
+	char text[16];
+	if (len >= sizeof(text)) {
+		return -1;
+	}
+
+	memcpy(text, buf, len);
+	text[len] = '\0';
+
+	while (len > 0) {
+		char c = text[len - 1];
+
+		if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+			break;
+		}
+
+		text[--len] = '\0';
+	}
+
+	if (strcmp(text, "true") == 0) {
+		h->tty->echo = true;
+	} else if (strcmp(text, "false") == 0) {
+		h->tty->echo = false;
+	} else {
+		return -1;
+	}
+
+	h->pos = 0;
+
+	return (int)len;
+}
+
+static int tty_echo_close(void* impl, struct task* self) {
+	(void)self;
+
+	tty_echo_handle_t* h = impl;
+	if (!h) {
+		return 0;
+	}
+
+	tty_unref(h->tty);
+	kfree(h);
+
+	return 0;
+}
+
+const handle_ops_t tty_echo_ops = {
+	.open = tty_echo_open,
+	.read = tty_echo_read,
+	.write = tty_echo_write,
+	.activate = op_not_supported_act,
+	.ready = op_not_supported_rdy,
+	.seek = op_seek_ignore,
+	.close = tty_echo_close,
+};

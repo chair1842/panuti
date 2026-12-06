@@ -42,6 +42,7 @@ typedef struct tty {
 	volatile bool thread_done;
 	
 	tty_mode_t mode;
+	bool echo;
 } tty_t;
 
 void tty_init();

@@ -54,6 +54,7 @@ static void tty_thread(void) {
 		if (!stale && n == (int)sizeof(pkt)) {
 			tty_ring_push(tty, &pkt);
 		}
+		
 		bool pushed = (!stale && n == (int)sizeof(pkt));
 		irq_restore(flags);
 
