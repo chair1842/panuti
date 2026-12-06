@@ -33,6 +33,7 @@ static void tty_thread(void) {
 
 		handle_t* h = tty->in_dvc.ops ? &tty->in_dvc : nullptr;
 		unsigned gen = tty->in_gen;
+		tty_mode_t mode = tty->mode;
 
 		if (!h) {
 			wait_entry_t entry;
@@ -52,11 +53,17 @@ static void tty_thread(void) {
 		flags = irq_save_disable();
 		bool stale = tty->stop || gen != tty->in_gen;
 		if (!stale && n == (int)sizeof(pkt)) {
-			tty_ring_push(tty, &pkt);
+			if (mode == TTYM_RAW) {
+				tty_ring_push(tty, &pkt);
+			}
 		}
 		
-		bool pushed = (!stale && n == (int)sizeof(pkt));
+		bool pushed = (!stale && n == (int)sizeof(pkt) && mode == TTYM_RAW);
 		irq_restore(flags);
+
+		if (!stale && n == (int)sizeof(pkt) && mode == TTYM_COOKED) {
+			tty_cooked_input(tty, &pkt);
+		}
 
 		if (pushed) {
 			wait_queue_wake_all(&tty->rd_wait);

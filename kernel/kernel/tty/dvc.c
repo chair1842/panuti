@@ -131,6 +131,10 @@ static keypacket_t tty_ring_pop(tty_t* tty) {
 static int tty_node_read(void* impl, void* buf, size_t len) {
 	tty_t* tty = impl;
 
+	if (tty->mode == TTYM_COOKED) {
+		return tty_cooked_read(tty, buf, len);
+	}
+
 	if (len < sizeof(keypacket_t)) {
 		return -1;
 	}
@@ -165,6 +169,10 @@ static int tty_node_read(void* impl, void* buf, size_t len) {
 
 static int tty_node_ready(void* impl) {
 	tty_t* tty = impl;
+
+	if (tty->mode == TTYM_COOKED) {
+		return tty_cooked_ready(tty) ? 1 : 0;
+	}
 
 	uint32_t flags = irq_save_disable();
 	int ready = tty->rcount > 0;
@@ -294,6 +302,7 @@ static int tty_path_write(void* impl, const void* buf, size_t len, bool out) {
 			h->tty->rcount = 0;
 			h->tty->rhead = 0;
 			h->tty->rtail = 0;
+			memset(&h->tty->cooked, 0, sizeof(h->tty->cooked));
 		}
 		
 		irq_restore(flags);
@@ -327,6 +336,7 @@ static int tty_path_write(void* impl, const void* buf, size_t len, bool out) {
 		h->tty->rcount = 0;
 		h->tty->rhead = 0;
 		h->tty->rtail = 0;
+		memset(&h->tty->cooked, 0, sizeof(h->tty->cooked));
 	}
 	
 	irq_restore(flags);
@@ -476,13 +486,24 @@ static int tty_mode_write(void* impl, const void* buf, size_t len) {
 		text[--len] = '\0';
 	}
 
+	tty_mode_t mode;
+
 	if (strcmp(text, "raw") == 0) {
-		h->tty->mode = TTYM_RAW;
+		mode = TTYM_RAW;
 	} else if (strcmp(text, "cooked") == 0) {
-		h->tty->mode = TTYM_COOKED;
+		mode = TTYM_COOKED;
 	} else {
 		return -1;
 	}
+
+	uint32_t flags = irq_save_disable();
+	h->tty->mode = mode;
+	h->tty->rcount = 0;
+	h->tty->rhead = 0;
+	h->tty->rtail = 0;
+	memset(&h->tty->cooked, 0, sizeof(h->tty->cooked));
+	irq_restore(flags);
+	wait_queue_wake_all(&h->tty->rd_wait);
 
 	h->pos = 0;
 

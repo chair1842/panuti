@@ -12,11 +12,26 @@
 #include <panuti/kbd.h>
 
 #define TTY_RING 64
+#define TTY_COOKED_LINE_MAX 256
+#define TTY_COOKED_READY_MAX 1024
+#define TTY_COOKED_READY_LINES 64
 
 typedef enum tty_mode {
 	TTYM_COOKED,
 	TTYM_RAW
 } tty_mode_t;
+
+typedef struct tty_cooked {
+	char line[TTY_COOKED_LINE_MAX];
+	size_t len;
+	char ready[TTY_COOKED_READY_MAX];
+	size_t head;
+	size_t count;
+	size_t ready_lens[TTY_COOKED_READY_LINES];
+	size_t ready_lens_head;
+	size_t ready_lens_count;
+	bool eof;
+} tty_cooked_t;
 
 typedef struct tty {
 	int tty_no;
@@ -43,6 +58,8 @@ typedef struct tty {
 	
 	tty_mode_t mode;
 	bool echo;
+	
+	tty_cooked_t cooked;
 } tty_t;
 
 void tty_init();

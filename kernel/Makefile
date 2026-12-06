@@ -141,7 +141,8 @@ kernel/syscall/leaf.o \
 kernel/syscall/handlers/blkinfo.o \
 kernel/tty/main.o \
 kernel/tty/dvc.o \
-kernel/tty/thread.o
+kernel/tty/thread.o \
+kernel/tty/cooked.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

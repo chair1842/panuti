@@ -175,6 +175,7 @@ tty_t* tty_create() {
 		tty_list[i].to_destroy = false;
 		tty_list[i].thread_done = true;
 		tty_list[i].echo = true;
+		tty_cooked_init(&tty_list[i].cooked);
 		wait_queue_init(&tty_list[i].rd_wait);
 		wait_queue_init(&tty_list[i].wake);
 
