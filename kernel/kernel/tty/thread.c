@@ -31,11 +31,11 @@ static void tty_thread(void) {
 			break;
 		}
 
-		handle_t* h = tty->in_dvc.ops ? &tty->in_dvc : nullptr;
+		handle_t h = tty->in_dvc;
 		unsigned gen = tty->in_gen;
 		tty_mode_t mode = tty->mode;
 
-		if (!h) {
+		if (!h.ops) {
 			wait_entry_t entry;
 			wait_entry_init(&entry, sched_current());
 			wait_queue_add(&tty->wake, &entry);
@@ -45,10 +45,18 @@ static void tty_thread(void) {
 			continue;
 		}
 
+		if (h.inode) {
+			inode_ref(h.inode);
+		}
+
 		irq_restore(flags);
 
 		keypacket_t pkt;
-		int n = h->ops->read(h->impl, &pkt, sizeof(pkt));
+		int n = h.ops->read(h.impl, &pkt, sizeof(pkt));
+
+		if (h.inode) {
+			inode_unref(h.inode);
+		}
 
 		flags = irq_save_disable();
 		bool stale = tty->stop || gen != tty->in_gen;
@@ -75,6 +83,7 @@ static void tty_thread(void) {
 	}
 
 	tty->thread_done = true;
+	task_do_exit(0);
 }
 
 int tty_start_thread(tty_t* tty) {
