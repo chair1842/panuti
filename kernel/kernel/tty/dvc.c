@@ -6,8 +6,11 @@
 #include <kernel/memman/slab.h>
 #include <stddef.h>
 #include <string.h>
-
 #include "tty_internal.h"
+#include <kernel/irq.h>
+#include <kernel/sched/sched.h>
+#include <kernel/sched/wait.h>
+#include <panuti/kbd.h>
 
 // clone node section
 
@@ -118,12 +121,70 @@ static int tty_node_write(void* impl, const void* buf, size_t len) {
 	return tty->out_dvc.ops->write(tty->out_dvc.impl, buf, len);
 }
 
+static keypacket_t tty_ring_pop(tty_t* tty) {
+	keypacket_t pkt = tty->ring[tty->rhead];
+	tty->rhead = (tty->rhead + 1) % TTY_RING;
+	tty->rcount--;
+	return pkt;
+}
+
+static int tty_node_read(void* impl, void* buf, size_t len) {
+	tty_t* tty = impl;
+
+	if (len < sizeof(keypacket_t)) {
+		return -1;
+	}
+
+	uint32_t flags = irq_save_disable();
+
+	while (tty->rcount == 0 && !tty->stop) {
+		wait_entry_t entry;
+		wait_entry_init(&entry, sched_current());
+		wait_queue_add(&tty->rd_wait, &entry);
+		task_block(sched_current());
+		wait_queue_remove(&tty->rd_wait, &entry);
+	}
+
+	if (tty->rcount == 0) {
+		irq_restore(flags);
+		return 0;
+	}
+
+	size_t max = len / sizeof(keypacket_t);
+	size_t n = 0;
+	keypacket_t* out = buf;
+
+	while (n < max && tty->rcount > 0) {
+		out[n++] = tty_ring_pop(tty);
+	}
+
+	irq_restore(flags);
+
+	return (int)(n * sizeof(keypacket_t));
+}
+
+static int tty_node_ready(void* impl) {
+	tty_t* tty = impl;
+
+	uint32_t flags = irq_save_disable();
+	int ready = tty->rcount > 0;
+	irq_restore(flags);
+
+	return ready ? 1 : 0;
+}
+
+static struct wait_queue* tty_node_waitq(void* impl) {
+	tty_t* tty = impl;
+	return &tty->rd_wait;
+}
+
 const handle_ops_t tty_node_ops = {
 	.open = tty_node_open,
-	.read = op_not_supported_rw,
+	.read = tty_node_read,
 	.write = tty_node_write,
 	.activate = op_not_supported_act,
-	.ready = op_not_supported_rdy,
+	.ready = tty_node_ready,
+	.waitq = tty_node_waitq,
 	.resize = op_not_supported_resize,
 	.seek = op_not_supported_seek,
 	.close = tty_node_close,
@@ -225,8 +286,23 @@ static int tty_path_write(void* impl, const void* buf, size_t len, bool out) {
 	handle_t* dvc = out ? &h->tty->out_dvc : &h->tty->in_dvc;
 
 	if (len == 0) {
+		uint32_t flags = irq_save_disable();
 		tty_handle_clear(dvc);
 		field[0] = '\0';
+		if (!out) {
+			h->tty->in_gen++;
+			h->tty->rcount = 0;
+			h->tty->rhead = 0;
+			h->tty->rtail = 0;
+		}
+		
+		irq_restore(flags);
+
+		if (!out) {
+			wait_queue_wake_all(&h->tty->wake);
+			wait_queue_wake_all(&h->tty->rd_wait);
+		}
+
 		h->pos = 0;
 		return 0;
 	}
@@ -241,11 +317,24 @@ static int tty_path_write(void* impl, const void* buf, size_t len, bool out) {
 		return -1;
 	}
 
+	uint32_t flags = irq_save_disable();
 	tty_handle_clear(dvc);
 	*dvc = built;
-
 	memcpy(field, path, len);
 	field[len] = '\0';
+	if (!out) {
+		h->tty->in_gen++;
+		h->tty->rcount = 0;
+		h->tty->rhead = 0;
+		h->tty->rtail = 0;
+	}
+	
+	irq_restore(flags);
+
+	if (!out) {
+		wait_queue_wake_all(&h->tty->wake);
+		wait_queue_wake_all(&h->tty->rd_wait);
+	}
 
 	h->pos = 0;
 

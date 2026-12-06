@@ -6,6 +6,13 @@
 #include <kernel/handle/handle.h>
 #include <stdint.h>
 #include <kernel/handle/registry.h>
+#include <kernel/sched/task.h>
+#include <kernel/sched/wait.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include <panuti/kbd.h>
+
+#define TTY_RING 64
 
 typedef enum tty_mode {
 	TTYM_COOKED,
@@ -22,6 +29,18 @@ typedef struct tty {
 
 	handle_t in_dvc;
 	handle_t out_dvc;
+	uint32_t in_gen;
+
+	keypacket_t ring[TTY_RING];
+	size_t rhead;
+	size_t rtail;
+	size_t rcount;
+	wait_queue_t rd_wait;
+	wait_queue_t wake;
+
+	task_t* thread;
+	bool stop;
+	volatile bool thread_done;
 	
 	tty_mode_t mode;
 } tty_t;

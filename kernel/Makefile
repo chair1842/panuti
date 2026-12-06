@@ -140,7 +140,8 @@ kernel/syscall/handlers/mkpoint.o \
 kernel/syscall/leaf.o \
 kernel/syscall/handlers/blkinfo.o \
 kernel/tty/main.o \
-kernel/tty/dvc.o
+kernel/tty/dvc.o \
+kernel/tty/thread.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

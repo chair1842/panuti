@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+#include <kernel/tty.h>
+#include <kernel/irq.h>
+#include <kernel/sched/sched.h>
+#include <kernel/sched/task.h>
+#include <kernel/sched/wait.h>
+
+#include "tty_internal.h"
+
+static tty_t* tty_thread_boot_arg;
+
+static void tty_ring_push(tty_t* tty, const keypacket_t* pkt) {
+	if (tty->rcount == TTY_RING) {
+		return;
+	}
+
+	tty->ring[tty->rtail] = *pkt;
+	tty->rtail = (tty->rtail + 1) % TTY_RING;
+	tty->rcount++;
+}
+
+static void tty_thread(void) {
+	tty_t* tty = tty_thread_boot_arg;
+	tty_thread_boot_arg = nullptr;
+
+	for (;;) {
+		uint32_t flags = irq_save_disable();
+		if (tty->stop) {
+			irq_restore(flags);
+			break;
+		}
+
+		handle_t* h = tty->in_dvc.ops ? &tty->in_dvc : nullptr;
+		unsigned gen = tty->in_gen;
+
+		if (!h) {
+			wait_entry_t entry;
+			wait_entry_init(&entry, sched_current());
+			wait_queue_add(&tty->wake, &entry);
+			task_block(sched_current());
+			wait_queue_remove(&tty->wake, &entry);
+			irq_restore(flags);
+			continue;
+		}
+
+		irq_restore(flags);
+
+		keypacket_t pkt;
+		int n = h->ops->read(h->impl, &pkt, sizeof(pkt));
+
+		flags = irq_save_disable();
+		bool stale = tty->stop || gen != tty->in_gen;
+		if (!stale && n == (int)sizeof(pkt)) {
+			tty_ring_push(tty, &pkt);
+		}
+		bool pushed = (!stale && n == (int)sizeof(pkt));
+		irq_restore(flags);
+
+		if (pushed) {
+			wait_queue_wake_all(&tty->rd_wait);
+		}
+
+		if (n <= 0) {
+			sched_schedule();
+		}
+	}
+
+	tty->thread_done = true;
+}
+
+int tty_start_thread(tty_t* tty) {
+	tty_thread_boot_arg = tty;
+	tty->thread_done = false;
+	tty->thread = task_create(tty_thread);
+	if (!tty->thread) {
+		tty_thread_boot_arg = nullptr;
+		tty->thread_done = true;
+		return -1;
+	}
+
+	return 0;
+}

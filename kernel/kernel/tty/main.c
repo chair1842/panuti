@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <string.h>
 #include "tty_internal.h"
+#include <kernel/irq.h>
+#include <kernel/sched/sched.h>
+#include <kernel/sched/wait.h>
 
 // dynamic alloc would be nice...
 static tty_t tty_list[64];
@@ -96,6 +99,17 @@ static void tty_remove_children(inode_t* dir) {
 
 static void tty_destroy(tty_t* tty) {
 	tty->to_destroy = true;
+
+	uint32_t flags = irq_save_disable();
+	tty->stop = true;
+	wait_queue_wake_all(&tty->wake);
+	wait_queue_wake_all(&tty->rd_wait);
+	irq_restore(flags);
+
+	while (!tty->thread_done) {
+		sched_schedule();
+	}
+
 	tty_dvc_reset(tty);
 
 	char path[32];
@@ -159,6 +173,9 @@ tty_t* tty_create() {
 		tty_list[i].tty_no = (int)i;
 		tty_list[i].refcount = 1;
 		tty_list[i].to_destroy = false;
+		tty_list[i].thread_done = true;
+		wait_queue_init(&tty_list[i].rd_wait);
+		wait_queue_init(&tty_list[i].wake);
 
 		char node[48];
 
@@ -182,6 +199,11 @@ tty_t* tty_create() {
 
 		tty_node_path((int)i, "mode", node, sizeof(node));
 		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_mode_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
+
+		if (tty_start_thread(&tty_list[i]) != 0) {
 			tty_destroy(&tty_list[i]);
 			return nullptr;
 		}

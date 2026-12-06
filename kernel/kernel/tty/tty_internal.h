@@ -10,6 +10,7 @@
 void tty_clone_init(void);
 void tty_dvc_reset(tty_t* tty);
 size_t tty_number_text(int no, char* buf, size_t cap);
+int tty_start_thread(tty_t* tty);
 
 extern const handle_ops_t tty_node_ops;
 extern const handle_ops_t tty_in_ops;
