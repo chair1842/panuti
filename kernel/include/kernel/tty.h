@@ -60,6 +60,9 @@ typedef struct tty {
 	bool echo;
 	
 	tty_cooked_t cooked;
+
+	uint32_t rows;
+	uint32_t cols;
 } tty_t;
 
 void tty_init();

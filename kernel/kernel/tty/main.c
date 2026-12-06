@@ -175,6 +175,8 @@ tty_t* tty_create() {
 		tty_list[i].to_destroy = false;
 		tty_list[i].thread_done = true;
 		tty_list[i].echo = true;
+		tty_list[i].rows = 25;
+		tty_list[i].cols = 80;
 		tty_cooked_init(&tty_list[i].cooked);
 		wait_queue_init(&tty_list[i].rd_wait);
 		wait_queue_init(&tty_list[i].wake);
@@ -207,6 +209,18 @@ tty_t* tty_create() {
 
 		tty_node_path((int)i, "echo", node, sizeof(node));
 		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_echo_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
+
+		tty_node_path((int)i, "rows", node, sizeof(node));
+		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_rows_ops) != 0) {
+			tty_destroy(&tty_list[i]);
+			return nullptr;
+		}
+
+		tty_node_path((int)i, "cols", node, sizeof(node));
+		if (registry_add(node, INODE_DVC, &tty_list[i], &tty_cols_ops) != 0) {
 			tty_destroy(&tty_list[i]);
 			return nullptr;
 		}

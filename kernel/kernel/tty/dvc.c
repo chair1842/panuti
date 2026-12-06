@@ -647,3 +647,154 @@ const handle_ops_t tty_echo_ops = {
 	.seek = op_seek_ignore,
 	.close = tty_echo_close,
 };
+
+// rows and cols node section
+
+typedef struct tty_uint_handle {
+	tty_t* tty;
+	size_t pos;
+	bool rows;
+} tty_uint_handle_t;
+
+static uint32_t* tty_uint_field(tty_t* tty, bool rows) {
+	return rows ? &tty->rows : &tty->cols;
+}
+
+static int tty_uint_open(tty_t* tty, void** out_impl, bool rows) {
+	if (!tty_ref(tty)) {
+		return -1;
+	}
+
+	tty_uint_handle_t* h = kmalloc(sizeof(*h), alignof(tty_uint_handle_t));
+	if (!h) {
+		tty_unref(tty);
+		return -1;
+	}
+
+	h->tty = tty;
+	h->pos = 0;
+	h->rows = rows;
+	*out_impl = h;
+
+	return 0;
+}
+
+static int tty_uint_read(void* impl, void* buf, size_t len) {
+	tty_uint_handle_t* h = impl;
+	if (!h) {
+		return -1;
+	}
+
+	char text[16];
+	uint32_t value = *tty_uint_field(h->tty, h->rows);
+	size_t total = 0;
+	char digits[16];
+
+	if (value == 0) {
+		digits[total++] = '0';
+	} else {
+		while (value != 0 && total < sizeof(digits)) {
+			digits[total++] = (char)('0' + (value % 10));
+			value /= 10;
+		}
+	}
+
+	for (size_t i = 0; i < total; i++) {
+		text[i] = digits[total - 1 - i];
+	}
+
+	if (h->pos >= total) {
+		return 0;
+	}
+
+	size_t avail = total - h->pos;
+	size_t n = avail < len ? avail : len;
+	memcpy(buf, text + h->pos, n);
+	h->pos += n;
+	return (int)n;
+}
+
+static int tty_uint_write(void* impl, const void* buf, size_t len) {
+	tty_uint_handle_t* h = impl;
+	if (!h || len == 0) {
+		return -1;
+	}
+
+	char text[16];
+	if (len >= sizeof(text)) {
+		return -1;
+	}
+
+	memcpy(text, buf, len);
+	text[len] = '\0';
+
+	while (len > 0) {
+		char c = text[len - 1];
+		if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+			break;
+		}
+		
+		text[--len] = '\0';
+	}
+
+	if (len == 0) {
+		return -1;
+	}
+
+	uint32_t value = 0;
+	for (size_t i = 0; i < len; i++) {
+		if (text[i] < '0' || text[i] > '9') {
+			return -1;
+		}
+		
+		value = value * 10 + (uint32_t)(text[i] - '0');
+		if (value == 0) {
+			return -1;
+		}
+	}
+
+	*tty_uint_field(h->tty, h->rows) = value;
+	h->pos = 0;
+	return (int)len;
+}
+
+static int tty_uint_close(void* impl, struct task* self) {
+	(void)self;
+
+	tty_uint_handle_t* h = impl;
+	if (!h) {
+		return 0;
+	}
+
+	tty_unref(h->tty);
+	kfree(h);
+	return 0;
+}
+
+static int tty_rows_open(void* impl, void** out_impl) {
+	return tty_uint_open(impl, out_impl, true);
+}
+
+static int tty_cols_open(void* impl, void** out_impl) {
+	return tty_uint_open(impl, out_impl, false);
+}
+
+const handle_ops_t tty_rows_ops = {
+	.open = tty_rows_open,
+	.read = tty_uint_read,
+	.write = tty_uint_write,
+	.activate = op_not_supported_act,
+	.ready = op_not_supported_rdy,
+	.seek = op_seek_ignore,
+	.close = tty_uint_close,
+};
+
+const handle_ops_t tty_cols_ops = {
+	.open = tty_cols_open,
+	.read = tty_uint_read,
+	.write = tty_uint_write,
+	.activate = op_not_supported_act,
+	.ready = op_not_supported_rdy,
+	.seek = op_seek_ignore,
+	.close = tty_uint_close,
+};
