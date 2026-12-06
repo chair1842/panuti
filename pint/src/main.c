@@ -90,6 +90,9 @@ static void shutdown_warn() {
 }
 
 int main() {
+	bool tty_ok = pint_tty_init();
+	pint_step("tty init", tty_ok);
+	
 	bool ok = targetreg_init();
 	pint_step("target reg init", ok);
 	if (!ok) {
@@ -121,9 +124,6 @@ int main() {
 	pint_banner();
 
 	shutdown_watch_init();
-
-	bool tty_ok = pint_tty_init();
-	pint_step("tty init", tty_ok);
 
 	if (!graph_targ_start()) {
 		pint_step("graph start", false);
