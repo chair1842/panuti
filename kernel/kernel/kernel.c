@@ -24,6 +24,7 @@
 #include <kernel/serial/dvc.h>
 #include <kernel/pci.h>
 #include <kernel/acpi.h>
+#include <kernel/fb.h>
 
 static void idle_task_entry(void) {
     while (1) {
@@ -65,6 +66,7 @@ void kernel_main(void) {
 	timedev_clock_register();
 
 	kmsg_init();
+	fb_init_buffer();
 
 	serial_dvc_init();
 

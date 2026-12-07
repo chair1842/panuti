@@ -16,6 +16,15 @@ mb2_header_start:
 .long MB2_LEN
 .long MB2_CHECKSUM
 
+# framebuffer request
+.align 8
+.short 5
+.short 0
+.long 20
+.long 1280 # fb width
+.long 720 # fb height
+.long 32 # requested depth
+
 .align 8
 .short 0
 .short 0
@@ -104,6 +113,10 @@ high_mem:
 	/* initialize the PMM */
 	push %esi
 	call pmm_init
+	add $4, %esp
+
+	push %esi
+	call fb_init
 	add $4, %esp
 
 	/* initialize interrupts */
