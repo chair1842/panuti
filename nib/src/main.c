@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "editor.h"
+#include <panuti/handle.h>
+#include <panuti/stream.h>
 
 #define LINE_LEN_MAX (INT_MAX - 8)
 
@@ -741,9 +743,39 @@ int main(int argc, char** argv) {
 			return -1;
 	}
 
-	int kbd = handle_open("/dvc/kbd");
-	if (kbd < 0) {
-		printf("nib: keyboard cannot be opened\n");
+	char tty_path[128];
+	int mode_fd = -1;
+	bool mode_switched = false;
+	
+	if (spath(0, 0, tty_path, sizeof(tty_path)) == 0 && tty_path[0] != '\0') {
+		size_t tlen = strlen(tty_path);
+		const char* suf = "/tty";
+		size_t slen = 4;
+		
+		if (tlen >= slen && strcmp(tty_path + tlen - slen, suf) == 0) {
+			char mode_path[144];
+			mode_path[0] = '\0';
+			
+			memcpy(mode_path, tty_path, tlen - slen);
+			mode_path[tlen - slen] = '\0';
+			
+			strcat(mode_path, "/mode");
+			mode_fd = handle_open(mode_path);
+			
+			if (mode_fd >= 0) {
+				if (handle_write(mode_fd, "raw", 3) == 3) {
+					mode_switched = true;
+				}
+			}
+		}
+	}
+
+	if (!mode_switched) {
+		if (mode_fd >= 0) {
+			handle_close(mode_fd);
+		}
+		
+		printf("nib: tty input is not available\n");
 		editor_free();
 		return -1;
 	}
@@ -756,11 +788,9 @@ int main(int argc, char** argv) {
 		draw();
 		
 		keypacket_t kp;
-		int n = handle_read(kbd, &kp, sizeof(kp));
+		int n = stream_read(0, &kp, sizeof(kp));
 
 		if (n < 0) {
-			// a read error is no reason to throw away unsaved edits, so report
-			// it and keep the editor running
 			set_errmsg("keyboard read error");
 			panutisysf_yield();
 			continue;
@@ -824,7 +854,15 @@ int main(int argc, char** argv) {
 
 	stream_write(0, (char[]){ 0x1B, 'R' }, 2);
 	printf("\f");
-	handle_close(kbd);
+	
+	if (mode_fd >= 0) {
+		if (mode_switched) {
+			handle_write(mode_fd, "cooked", 6);
+		}
+		
+		handle_close(mode_fd);
+	}
+	
 	editor_free();
 	
 	return 0;

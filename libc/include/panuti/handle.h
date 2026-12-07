@@ -37,6 +37,9 @@ int hwait(const int* fds, uint32_t n, int32_t timeout_cs, uint32_t* which);
 // get path backing a handle (blank string if none)
 int hpath(int fd, char* buf, size_t len);
 
+// get path backing a stream handle (blank string if none)
+int spath(int streamno, int is_out, char* buf, size_t len);
+
 #if defined(__cplusplus)
 }
 #endif
