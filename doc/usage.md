@@ -84,8 +84,8 @@ qemu-system-i386 -drive file=disk.img,format=raw,index=0,media=disk
 
 ## QEMU options
 
-you can use `-enable-kvm` if supported, or `-cpu host` for speed or smtyh.  
-idk.
+you can use `-enable-kvm`, and `-cpu host` for speed.  
+for speed with the video display (for lag in framebuffer), use `-vga none -device virtio-vga`
 
 ### PC Speaker
 
