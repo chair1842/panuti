@@ -23,6 +23,9 @@ int stream_write(int outstream_no, const void* data, size_t len);
 // output how many streams are there of in and out to a nstreams_t
 nstreams_t nstream();
 
+// get path backing a stream handle (blank string if none)
+int spath(int streamno, int is_out, char* buf, size_t len);
+
 #if defined(__cplusplus)
 }
 #endif
