@@ -141,7 +141,10 @@ kernel/syscall/handlers/blkinfo.o \
 kernel/tty/main.o \
 kernel/tty/dvc.o \
 kernel/tty/thread.o \
-kernel/tty/cooked.o
+kernel/tty/cooked.o \
+kernel/syscall/handlers/path_common.o \
+kernel/syscall/handlers/hpath.o \
+kernel/syscall/handlers/spath.o 
 
 OBJS=\
 $(ARCHDIR)/crti.o \

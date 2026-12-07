@@ -106,7 +106,9 @@ panuti/event/ev_add.o \
 panuti/event/ev_del.o \
 panuti/event/ev_loop.o \
 panuti/pwerop/reboot.o \
-panuti/pwerop/shutdown.o
+panuti/pwerop/shutdown.o \
+panuti/handle/hpath.o \
+panuti/stream/spath.o 
 
 OBJS=\
 $(FREEOBJS) \

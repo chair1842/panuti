@@ -43,7 +43,7 @@ static inline int32_t wait_commit_pids(task_t* caller, const pid_t* user_pids, u
 
 static inline bool wait_outputs_valid(uint32_t ec_addr, uint32_t exited_addr) {
 	return kernel_usrptr_verify((const void*)ec_addr, sizeof(int32_t)) &&
-	       kernel_usrptr_verify((const void*)exited_addr, sizeof(pid_t));
+		kernel_usrptr_verify((const void*)exited_addr, sizeof(pid_t));
 }
 
 #endif

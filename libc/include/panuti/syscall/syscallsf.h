@@ -217,6 +217,14 @@ static inline int32_t panutisysf_blkinfo(int fd, blkinfo_t* blkinfo_out) {
 	return panuti_syscall(SYSHANDLER_BLKINFO, (uint32_t)fd, (uint32_t)blkinfo_out, 0, 0);
 }
 
+static inline int32_t panutisysf_hpath(int fd, char* buf, size_t len) {
+	return panuti_syscall(SYSHANDLER_HPATH, (uint32_t)fd, (uint32_t)buf, (uint32_t)len, 0);
+}
+
+static inline int32_t panutisysf_spath(int streamno, bool is_out, char* buf, size_t len) {
+	return panuti_syscall(SYSHANDLER_SPATH, (uint32_t)streamno, (uint32_t)is_out, (uint32_t)buf, (uint32_t)len);
+}
+
 #if defined(__cplusplus)
 }
 #endif
