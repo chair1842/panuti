@@ -64,7 +64,8 @@ typedef struct editor_global {
 	int nlines;
 	int capl;
 
-	const char* path;
+	char* path;
+	bool path_owned;
 
 	int vup_x;
 	int vup_y;

@@ -641,11 +641,13 @@ void draw(void) {
 			slen++;
 		}
 	} else {
-		const char* name = EGG.path;
+		const char* name = EGG.path ? EGG.path : "[no name]";
 
-		for (const char* p = EGG.path; *p != '\0'; p++) {
-			if (*p == '/') {
-				name = p + 1;
+		if (EGG.path) {
+			for (const char* p = EGG.path; *p != '\0'; p++) {
+				if (*p == '/') {
+					name = p + 1;
+				}
 			}
 		}
 
@@ -710,37 +712,54 @@ void draw(void) {
 }
 
 int main(int argc, char** argv) {
-	if (argc < 2) {
-		printf("nib: usage: nib <file>\n");
-		return -1;
-	}
-	
-	if (strcmp(argv[1], "-h") == 0) {
+	if (argc >= 2 && strcmp(argv[1], "-h") == 0) {
 		printf("nib 0.2\n");
-		printf("usage: nib <file>\n");
+		printf("usage: nib [file]\n");
 
 		return 0;
 	}
 
-	EGG.path = argv[1];
+	EGG.path = nullptr;
+	EGG.path_owned = false;
 
-	switch (load(EGG.path)) {
-		case LOAD_OK:
-		case LOAD_NEW:
-			break;
-		case LOAD_EOOM:
-			printf("nib: out of memory loading \"%s\"\n", argv[1]);
+	if (argc >= 2) {
+		EGG.path = strdup(argv[1]);
+		if (!EGG.path) {
+			printf("nib: out of memory\n");
+			return -1;
+		}
+		
+		EGG.path_owned = true;
+
+		switch (load(EGG.path)) {
+			case LOAD_OK:
+			case LOAD_NEW:
+				break;
+			case LOAD_EOOM:
+				printf("nib: out of memory loading \"%s\"\n", argv[1]);
+				free(EGG.path);
+				editor_free();
+				return -1;
+			case LOAD_ENOTDIR:
+				printf("nib: \"%s\" is a directory\n", argv[1]);
+				free(EGG.path);
+				editor_free();
+				return -1;
+			case LOAD_EIO:
+			default:
+				printf("nib: could not read \"%s\"\n", argv[1]);
+				free(EGG.path);
+				editor_free();
+				return -1;
+		}
+	} else {
+		if (!add_line("", 0)) {
+			printf("nib: out of memory\n");
 			editor_free();
 			return -1;
-		case LOAD_ENOTDIR:
-			printf("nib: \"%s\" is a directory\n", argv[1]);
-			editor_free();
-			return -1;
-		case LOAD_EIO:
-		default:
-			printf("nib: could not read \"%s\"\n", argv[1]);
-			editor_free();
-			return -1;
+		}
+		
+		EGG.dirty = false;
 	}
 
 	char tty_path[128];
@@ -861,6 +880,11 @@ int main(int argc, char** argv) {
 		}
 		
 		handle_close(mode_fd);
+	}
+	
+	if (EGG.path_owned && EGG.path) {
+		free(EGG.path);
+		EGG.path = nullptr;
 	}
 	
 	editor_free();

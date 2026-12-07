@@ -22,13 +22,53 @@ static int process_command(void) {
 
 		return 1;
 	} else if (strcmp(command->string, "w") == 0) {
+		if (!EGG.path) {
+			set_errmsg("no file name");
+			return 2;
+		}
+		
 		if (!save(EGG.path)) {
 			set_errmsg("could not save the file");
 			return 2;
 		}
 
 		return 0;
-	} else if (strcmp(command->string, "wq") == 0) {
+	} else if (strncmp(command->string, "w ", 2) == 0) {
+		const char* name = command->string + 2;
+		while (*name == ' ') {
+			name++;
+		}
+		
+		if (*name == '\0') {
+			set_errmsg("no file name");
+			return 2;
+		}
+		
+		char* copy = strdup(name);
+		if (!copy) {
+			set_errmsg("out of memory");
+			return 2;
+		}
+		
+		if (!save(copy)) {
+			free(copy);
+			set_errmsg("could not save the file");
+			return 2;
+		}
+		
+		if (EGG.path_owned && EGG.path) {
+			free(EGG.path);
+		}
+		
+		EGG.path = copy;
+		EGG.path_owned = true;
+		return 0;
+	} else if (strcmp(command->string, "wq") == 0 || strcmp(command->string, "x") == 0) {
+		if (!EGG.path) {
+			set_errmsg("no file name");
+			return 2;
+		}
+		
 		if (!save(EGG.path)) {
 			set_errmsg("could not save the file");
 			return 2;
