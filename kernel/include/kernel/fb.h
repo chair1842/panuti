@@ -5,9 +5,8 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "../arch/i386/multiboot2.h"
 
-typedef struct {
+typedef struct kernel_fb {
 	uint64_t addr;
 	uint32_t pitch;
 	uint32_t width;
@@ -28,7 +27,7 @@ typedef struct {
 
 extern kernel_fb_t kernel_fb;
 
-void fb_init(multiboot2_info_t* mbi);
+void fb_init(const void* mbi);
 int fb_init_buffer(void);
 void fb_flip(void);
 

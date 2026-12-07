@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <kernel/fb.h>
+#include "multiboot2.h"
 #include <kernel/klog.h>
 #include <kernel/memman/vmalloc.h>
 #include <kernel/memman/tempmap.h>
@@ -9,15 +10,16 @@
 
 kernel_fb_t kernel_fb;
 
-static multiboot2_tag_t* mb2_first_tag(multiboot2_info_t* mbi) {
+static multiboot2_tag_t* mb2_first_tag(const multiboot2_info_t* mbi) {
 	return (multiboot2_tag_t*)((uint8_t*)mbi + 8);
 }
 
-static multiboot2_tag_t* mb2_next_tag(multiboot2_tag_t* tag) {
+static multiboot2_tag_t* mb2_next_tag(const multiboot2_tag_t* tag) {
 	return (multiboot2_tag_t*)((uint8_t*)tag + ((tag->size + 7) & ~7u));
 }
 
-void fb_init(multiboot2_info_t* mbi) {
+void fb_init(const void* mbiptr) {
+	const multiboot2_info_t* mbi = (const multiboot2_info_t*)mbiptr;
 	memset(&kernel_fb, 0, sizeof(kernel_fb));
 
 	if (!mbi) {

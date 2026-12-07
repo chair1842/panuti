@@ -145,7 +145,6 @@ kernel/tty/cooked.o \
 kernel/syscall/handlers/path_common.o \
 kernel/syscall/handlers/hpath.o \
 kernel/syscall/handlers/spath.o \
-kernel/fb.o 
 
 OBJS=\
 $(ARCHDIR)/crti.o \
