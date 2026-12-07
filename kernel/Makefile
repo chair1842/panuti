@@ -169,7 +169,7 @@ all: panuti_kern
 
 panuti_kern: $(OBJS) $(ARCHDIR)/linker.ld
 	$(CC) -T $(ARCHDIR)/linker.ld -o $@ $(CFLAGS) $(LINK_LIST) -Wl,-Map=kernel.map
-	grub-file --is-x86-multiboot panuti_kern
+	grub-file --is-x86-multiboot2 panuti_kern
 
 $(ARCHDIR)/crtbegin.o $(ARCHDIR)/crtend.o:
 	OBJ=`$(CC) $(CFLAGS) $(LDFLAGS) -print-file-name=$(@F)` && cp "$$OBJ" $@

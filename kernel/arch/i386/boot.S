@@ -3,17 +3,24 @@
 #define KERNEL_VIRTUAL_OFFSET 0xC0000000
 #define PHYS(x) ((x) - KERNEL_VIRTUAL_OFFSET)
 
-.set ALIGN,    1<<0
-.set MEMINFO,  1<<1
-.set FLAGS,    ALIGN | MEMINFO
-.set MAGIC,    0x1BADB002
-.set CHECKSUM, -(MAGIC + FLAGS)
+.set MB2_MAGIC, 0xe85250d6
+.set MB2_ARCH, 0
+.set MB2_LEN, (mb2_header_end - mb2_header_start)
+.set MB2_CHECKSUM, -(MB2_MAGIC + MB2_ARCH + MB2_LEN)
 
 .section .multiboot
-.align 4
-.long MAGIC
-.long FLAGS
-.long CHECKSUM
+.align 8
+mb2_header_start:
+.long MB2_MAGIC
+.long MB2_ARCH
+.long MB2_LEN
+.long MB2_CHECKSUM
+
+.align 8
+.short 0
+.short 0
+.long 8
+mb2_header_end:
 
 .section .bss
 .align 16
@@ -36,7 +43,6 @@ boot_page_table:
 .global _start
 .type _start, @function
 _start:
-	/* copy multiboot info pointer from ebx to esi for safe-keeping*/
 	movl %ebx, %esi
 
 	/* zero out page directory */

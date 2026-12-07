@@ -44,8 +44,8 @@ cat > isodir/boot/grub/grub.cfg << EOF
 set timeout=2
 set default=0
 menuentry "panuti" {
-	multiboot /boot/panuti_kern
-	module /boot/pint
+	multiboot2 /boot/panuti_kern
+	module2 /boot/pint
 }
 EOF
 grub-mkrescue -o panuti.iso isodir
