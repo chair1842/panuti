@@ -33,7 +33,7 @@ so moral of the story is to not mount at foot.
 ## 0.5 Progress
 
 - ~~tty subsystem~~
-- vga framebuffer
+- ~~framebuffer~~
 - framebuffer console
 - realtek RTL8139 driver
 - internet (so fucking vague)

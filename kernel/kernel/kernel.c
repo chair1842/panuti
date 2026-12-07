@@ -24,7 +24,8 @@
 #include <kernel/serial/dvc.h>
 #include <kernel/pci.h>
 #include <kernel/acpi.h>
-#include <kernel/fb.h>
+#include <kernel/fb/fb.h>
+#include <kernel/fb/dvc.h>
 
 static void idle_task_entry(void) {
     while (1) {

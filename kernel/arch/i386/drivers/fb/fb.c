@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-#include <kernel/fb.h>
-#include "multiboot2.h"
+#include <kernel/fb/fb.h>
+#include "../../multiboot2.h"
 #include <kernel/klog.h>
 #include <kernel/memman/vmalloc.h>
 #include <kernel/memman/tempmap.h>
