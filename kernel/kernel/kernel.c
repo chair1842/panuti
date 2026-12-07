@@ -68,6 +68,7 @@ void kernel_main(void) {
 
 	kmsg_init();
 	fb_init_buffer();
+	fb_dvc_init();
 
 	serial_dvc_init();
 
