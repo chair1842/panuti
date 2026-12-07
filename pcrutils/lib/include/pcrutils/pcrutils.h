@@ -20,7 +20,7 @@ typedef struct {
 
 int pcr_write_all(int stream, const char* buf, size_t len);
 
-// read the kernel clock (/dvc/uptime), in centiseconds. 0 on success
+// read the kernel clock (/dvc/time/uptime), in centiseconds. 0 on success
 int pcr_uptime_centis(long* out);
 
 // read the wall clock (/dvc/time/clock), in centiseconds since the Unix epoch.

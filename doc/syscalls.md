@@ -398,7 +398,7 @@ it is not pulled in by `<panuti/syscall/syscallsf.h>`.
 - `PANUTIERRNO_INVALIDARG` -- `whence` is not one of `SEEK_SET`/`SEEK_CUR`/`SEEK_END`
 - `PANUTIERRNO_BADFD` -- `fd` is out of range or empty
 - `PANUTIERRNO_UNSUPPORTEDOP` -- the handle has no seek op. This is the answer
-  for pipes, directories, the console/kbd devices, `/dvc/uptime`, and the
+  for pipes, directories, the console/kbd devices, `/dvc/time/uptime`, and the
   registry device files that are not listed below.
 
 **Note:** like `RESIZE`, the position is passed *by pointer*.
@@ -414,8 +414,8 @@ other handle type has no seek op and returns `PANUTIERRNO_UNSUPPORTEDOP`.
 
 **History:** number `10` previously read the time since boot in centiseconds
 (`TIMESB`). That syscall was removed and number `10` was reused for `SEEK`; the
-kernel clock is now exposed as the `/dvc/uptime` device instead. Reading
-`/dvc/uptime` returns the time since boot in centiseconds as a
+kernel clock is now exposed as the `/dvc/time/uptime` device instead. Reading
+`/dvc/time/uptime` returns the time since boot in centiseconds as a
 newline-terminated decimal string (the PIT runs at 100 Hz, so each tick is
 10 ms).
 

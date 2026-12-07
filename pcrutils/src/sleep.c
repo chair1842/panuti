@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
 
 	long start;
 	if (pcr_uptime_centis(&start) != 0) {
-		printf("sleep: cannot read /dvc/uptime\n");
+		printf("sleep: cannot read /dvc/time/uptime\n");
 		return -1;
 	}
 
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
 	for (;;) {
 		long now;
 		if (pcr_uptime_centis(&now) != 0) {
-			printf("sleep: cannot read /dvc/uptime\n");
+			printf("sleep: cannot read /dvc/time/uptime\n");
 			return -1;
 		}
 		

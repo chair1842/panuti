@@ -13,7 +13,7 @@
 
 // read the kernel clock. 0 on success, -1 on failure; sets centis
 int pcr_uptime_centis(long* out) {
-	int32_t fd = handle_open("/dvc/uptime");
+	int32_t fd = handle_open("/dvc/time/uptime");
 	if (fd < 0) {
 		return -1;
 	}

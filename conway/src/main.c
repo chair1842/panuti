@@ -298,15 +298,15 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	int uptime_fd = handle_open("/dvc/uptime");
+	int uptime_fd = handle_open("/dvc/time/uptime");
 	if (uptime_fd < 0) {
-		printf("conway: cannot read /dvc/uptime\n");
+		printf("conway: cannot read /dvc/time/uptime\n");
 		return -1;
 	}
 
 	long base;
 	if (uptime_read(uptime_fd, &base) != 0) {
-		printf("conway: cannot read /dvc/uptime\n");
+		printf("conway: cannot read /dvc/time/uptime\n");
 		handle_close(uptime_fd);
 		return -1;
 	}

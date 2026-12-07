@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
 
 	long centis;
 	if (pcr_uptime_centis(&centis) != 0) {
-		printf("tsb: cannot read /dvc/uptime\n");
+		printf("tsb: cannot read /dvc/time/uptime\n");
 		return -1;
 	}
 
