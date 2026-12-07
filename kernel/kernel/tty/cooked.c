@@ -218,42 +218,47 @@ void tty_cooked_input(tty_t* tty, const keypacket_t* pkt) {
 int tty_cooked_read(tty_t* tty, void* buf, size_t len) {
 	tty_cooked_t* c = &tty->cooked;
 
-	uint32_t flags = irq_save_disable();
+	if (len == 0) {
+		return 0;
+	}
 
-	while (c->count == 0 && !c->eof && !tty->stop) {
+	for (;;) {
+		uint32_t flags = irq_save_disable();
+
+		if (c->count > 0 || c->eof || tty->stop) {
+			if (c->count == 0) {
+				if (c->eof) {
+					c->eof = false;
+				}
+				irq_restore(flags);
+				return 0;
+			}
+
+			size_t line_len = c->ready_lens[c->ready_lens_head];
+			size_t n = line_len < len ? line_len : len;
+
+			for (size_t i = 0; i < n; i++) {
+				((char*)buf)[i] = c->ready[(c->head + i) % TTY_COOKED_READY_MAX];
+			}
+
+			c->head = (c->head + n) % TTY_COOKED_READY_MAX;
+			c->count -= n;
+			c->ready_lens[c->ready_lens_head] -= n;
+
+			if (c->ready_lens[c->ready_lens_head] == 0) {
+				c->ready_lens_head = (c->ready_lens_head + 1) % TTY_COOKED_READY_LINES;
+				c->ready_lens_count--;
+			}
+
+			irq_restore(flags);
+			return (int)n;
+		}
+
 		wait_entry_t entry;
 		wait_entry_init(&entry, sched_current());
 		wait_queue_add(&tty->rd_wait, &entry);
 		task_block(sched_current());
 		wait_queue_remove(&tty->rd_wait, &entry);
-	}
-
-	if (c->count == 0) {
-		if (c->eof) {
-			c->eof = false;
-		}
-		
 		irq_restore(flags);
-		return 0;
 	}
-
-	size_t line_len = c->ready_lens[c->ready_lens_head];
-	size_t n = line_len < len ? line_len : len;
-
-	for (size_t i = 0; i < n; i++) {
-		((char*)buf)[i] = c->ready[(c->head + i) % TTY_COOKED_READY_MAX];
-	}
-
-	c->head = (c->head + n) % TTY_COOKED_READY_MAX;
-	c->count -= n;
-	c->ready_lens[c->ready_lens_head] -= n;
-
-	if (c->ready_lens[c->ready_lens_head] == 0) {
-		c->ready_lens_head = (c->ready_lens_head + 1) % TTY_COOKED_READY_LINES;
-		c->ready_lens_count--;
-	}
-
-	irq_restore(flags);
-
-	return (int)n;
 }

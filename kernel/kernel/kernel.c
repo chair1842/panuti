@@ -36,7 +36,6 @@ void kernel_main(void) {
 	terminal_initialize();
 	
 	registry_mkdir("/dvc");
-	registry_mkdir("/dvc/kbd");
 	registry_mkdir("/dvc/pata");
 	registry_mkdir("/dvc/cdrom");
 	registry_mkdir("/dvc/time");

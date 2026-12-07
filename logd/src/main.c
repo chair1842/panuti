@@ -17,7 +17,7 @@
 #define COLOR_RED 4
 #define COLOR_LIGHT_BROWN 14
 
-#define CONSOLE_PATH "/dvc/console"
+#define CONSOLE_PATH "/tty/0/tty"
 #define WAIT_CS 1000
 #define RETRY_CS 100
 #define OUTPUT_MAX (LOGD_RECORD_MAX + 64)

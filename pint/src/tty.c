@@ -65,9 +65,18 @@ bool pint_tty_init(void) {
 	copy_str(out_path, sizeof(out_path), "/tty/", num, "/out");
 	copy_str(mode_path, sizeof(mode_path), "/tty/", num, "/mode");
 
-	write_all_path(in_path, "/dvc/kbd");
-	write_all_path(out_path, "/dvc/console");
-	write_all_path(mode_path, "cooked");
+	if (!write_all_path(in_path, "/dvc/kbd")) {
+		handle_close(clone);
+		return false;
+	}
+	if (!write_all_path(out_path, "/dvc/console")) {
+		handle_close(clone);
+		return false;
+	}
+	if (!write_all_path(mode_path, "cooked")) {
+		handle_close(clone);
+		return false;
+	}
 
 	tty_in_fd = handle_open(path);
 	tty_out_fd = handle_open(path);

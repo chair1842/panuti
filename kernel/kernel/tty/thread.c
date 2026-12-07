@@ -74,7 +74,9 @@ static void tty_thread(void) {
 		}
 
 		if (pushed) {
+			uint32_t wf = irq_save_disable();
 			wait_queue_wake_all(&tty->rd_wait);
+			irq_restore(wf);
 		}
 
 		if (n <= 0) {

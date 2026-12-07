@@ -16,9 +16,9 @@
 #include <string.h>
 
 #define PUR_PATH "/dkr/usr/bin/"
-#define PUR_DEFAULT_IN "/dvc/kbd"
+#define PUR_DEFAULT_IN "/tty/0/tty"
 #define PUR_BACKGROUND_IN "/dvc/null"
-#define PUR_DEFAULT_OUT "/dvc/console"
+#define PUR_DEFAULT_OUT "/tty/0/tty"
 #define PUR_PATH_MAX 128
 
 typedef struct {

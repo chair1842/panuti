@@ -16,9 +16,9 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 
-	int fd = handle_open("/dvc/console");
+	int fd = handle_open("/tty/0/tty");
 	if (fd < 0) {
-		printf("pcrutils: clear: could not open /dvc/console\n");
+		printf("pcrutils: clear: could not open /tty/0/tty\n");
 		return -1;
 	}
 
@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
 	handle_close(fd);
 
 	if (r <= 0) {
-		printf("pcrutils: clear: write to the console failed\n");
+		printf("pcrutils: clear: write to the tty failed\n");
 		return -1;
 	}
 
