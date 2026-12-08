@@ -76,7 +76,7 @@ int fbcon_font_init() {
 		return ret;
 	}
 
-	ret = ssfn_select(&ctx, SSFN_FAMILY_MONOSPACE, NULL, SSFN_STYLE_REGULAR, 16);
+	ret = ssfn_select(&ctx, SSFN_FAMILY_ANY, NULL, SSFN_STYLE_REGULAR, 16);
 	if (ret != SSFN_OK) {
 		klog(KLOG_WARN, "ssfn: select failed: %s\n", ssfn_error(ret));
 		return ret;
@@ -117,7 +117,7 @@ fbcon_size_t fbcon_font_getsize() {
 	return s;
 }
 
-int fbcon_font_putc(int col, int row, uint32_t cp, uint32_t fg_rgb, uint32_t bg_rgb) {
+int fbcon_font_putchar(int col, int row, uint32_t cp, uint32_t fg_rgb, uint32_t bg_rgb) {
 	uint32_t px = con_xoff + ((uint32_t)col * (uint32_t)cell_w);
 	uint32_t py = con_yoff + ((uint32_t)row * (uint32_t)cell_h);
 	if (px + (uint32_t)cell_w > kernel_fb.width || py + (uint32_t)cell_h > kernel_fb.height) {
