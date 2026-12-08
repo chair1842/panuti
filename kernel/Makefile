@@ -49,9 +49,13 @@ third_party/uacpi/source/types.o \
 third_party/uacpi/source/uacpi.o \
 third_party/uacpi/source/utilities.o
 
+FONT_OBJS=\
+fonts/Hack.o
+
 KERNEL_OBJS=\
 $(KERNEL_ARCH_OBJS) \
 $(UACPI_OBJS) \
+$(FONT_OBJS) \
 kernel/kernel.o \
 kernel/pardet.o \
 kernel/memman/info.o \
@@ -180,9 +184,12 @@ $(ARCHDIR)/crtbegin.o $(ARCHDIR)/crtend.o:
 .S.o:
 	$(CC) -MD -c $< -o $@ $(CFLAGS) $(CPPFLAGS)
 
+fonts/Hack.o: fonts/Hack.sfn
+	${HOST}-objcopy -I binary -O elf32-i386 -B i386 $< $@
+
 clean:
 	rm -f panuti_kern
-	rm -f $(OBJS) $(UACPI_OBJS) *.o */*.o */*/*.o
+	rm -f $(OBJS) $(UACPI_OBJS) $(FONT_OBJS) *.o */*.o */*/*.o
 	rm -f $(OBJS:.o=.d) $(UACPI_OBJS:.o=.d) *.d */*.d */*/*.d
 
 install: install-headers install-kernel
