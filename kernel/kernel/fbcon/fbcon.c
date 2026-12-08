@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <kernel/fb/fb.h>
+#include <kernel/fb/dvc.h>
 #include <kernel/fbcon/font.h>
 #include <kernel/txmcon.h>
 #include <kernel/beepr.h>
@@ -429,7 +430,7 @@ static void fbcon_csi_dispatch(char final) {
 	}
 	case 'E': {
 		int n = csi_param(0, 1);
-		if (n < 1) {}
+		if (n < 1) {
 			n = 1;
 		}
 		
@@ -610,6 +611,10 @@ void fbcon_putchar(char c) {
 		return;
 	}
 
+	if (fb_dvc_held()) {
+		return;
+	}
+
 	if (esc_state != ESC_IDLE) {
 		fbcon_escape(uc);
 		return;
@@ -683,5 +688,18 @@ void fbcon_fsetcolor(enum ansi_color fg_color, enum ansi_color bg_color) {
 }
 
 void fbcon_flip(void) {
+	if (fb_dvc_held()) {
+		return;
+	}
+
+	fb_flip();
+}
+
+void fbcon_release(void) {
+	if (fbcon_cols <= 0 || fbcon_rows <= 0) {
+		return;
+	}
+
+	fbcon_clear();
 	fb_flip();
 }

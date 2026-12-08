@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <kernel/fb/dvc.h>
+#include <kernel/fbcon/fbcon.h>
 
 typedef struct {
 	char text[32];
@@ -129,6 +131,10 @@ typedef struct {
 
 static int fb_data_open_count;
 
+int fb_dvc_held(void) {
+	return fb_data_open_count > 0;
+}
+
 static int fb_data_open(void* impl, void** out_impl) {
 	(void)impl;
 	if (!kernel_fb.back || kernel_fb.size == 0) {
@@ -210,6 +216,11 @@ static int fb_data_close(void* impl, struct task* self) {
 	}
 	
 	kfree(impl);
+
+	if (fb_data_open_count == 0) {
+		fbcon_release();
+	}
+
 	return 0;
 }
 

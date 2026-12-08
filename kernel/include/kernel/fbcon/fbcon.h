@@ -15,5 +15,6 @@ void fbcon_scroll(void);
 void fbcon_fsetcolor(enum ansi_color fg_color, enum ansi_color bg_color);
 void fbcon_clear(void);
 void fbcon_flip(void);
+void fbcon_release(void);
 
 #endif
