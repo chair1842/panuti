@@ -15,8 +15,9 @@ There are 11 projects/components inside panuti.
 - pinstall
 
 There are 2 third-party components
-- uACPI (kernel)
-- eyalroz/printf (libc)
+- uACPI (kernel - acpi)
+- eyalroz/printf (libc - printf)
+- scalable-font2 (ssfn) (kernel - font rendering)
 
 Each of these projects/components have their own individual licenses,
 and have a LICENSE.md at their top-level directory. Vendored third-party
@@ -40,3 +41,4 @@ The licences for the following projects/components are stated here.
 Third Party
 - uACPI - MIT
 - eyalroz/printf - MIT
+- scalable-font2 (ssfn) - MIT
