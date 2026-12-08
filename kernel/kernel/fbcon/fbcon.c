@@ -20,6 +20,7 @@ static uint32_t fbcon_default_fg;
 static uint32_t fbcon_default_bg;
 
 #define ESC_BYTE 0x1B
+#define UTF8_REPLACEMENT 0xFFFDu
 
 typedef enum {
 	ESC_IDLE = 0,
@@ -29,6 +30,9 @@ typedef enum {
 
 static esc_state_t esc_state = ESC_IDLE;
 static uint8_t fbcon_scroll_wrap = 1;
+static uint32_t utf8_cp;
+static uint32_t utf8_min;
+static uint8_t utf8_need;
 static uint8_t fbcon_cursor_visible = 1;
 static uint8_t fbcon_cursor_drawn = 0;
 static int fbcon_cursor_col = 0;
@@ -161,6 +165,7 @@ static void fbcon_clear(void) {
 	fbcon_row = 0;
 	fbcon_col = 0;
 	esc_state = ESC_IDLE;
+	utf8_need = 0;
 	if (!kernel_fb.back) {
 		return;
 	}
@@ -185,6 +190,7 @@ void fbcon_initialize(void) {
 	fbcon_cursor_visible = 1;
 	fbcon_cursor_drawn = 0;
 	esc_state = ESC_IDLE;
+	utf8_need = 0;
 
 	if (fbcon_font_init() != 0) {
 		fbcon_cols = 0;
@@ -604,6 +610,98 @@ static void fbcon_escape(uint8_t byte) {
 	}
 }
 
+static int utf8_feed(uint8_t b, uint32_t* cp) {
+	if (utf8_need) {
+		if ((b & 0xC0) != 0x80) {
+			utf8_need = 0;
+			return -1;
+		}
+
+		utf8_cp = (utf8_cp << 6) | (b & 0x3Fu);
+		if (--utf8_need) {
+			return 0;
+		}
+
+		if (utf8_cp < utf8_min || utf8_cp > 0x10FFFFu || (utf8_cp >= 0xD800u && utf8_cp <= 0xDFFFu)) {
+			*cp = UTF8_REPLACEMENT;
+		} else {
+			*cp = utf8_cp;
+		}
+
+		return 1;
+	}
+
+	if (b < 0x80) {
+		*cp = b;
+		return 1;
+	}
+
+	if (b >= 0xC2 && b <= 0xDF) {
+		utf8_cp = b & 0x1Fu;
+		utf8_min = 0x80;
+		utf8_need = 1;
+		return 0;
+	}
+
+	if (b >= 0xE0 && b <= 0xEF) {
+		utf8_cp = b & 0x0Fu;
+		utf8_min = 0x800;
+		utf8_need = 2;
+		return 0;
+	}
+
+	if (b >= 0xF0 && b <= 0xF4) {
+		utf8_cp = b & 0x07u;
+		utf8_min = 0x10000;
+		utf8_need = 3;
+		return 0;
+	}
+
+	*cp = UTF8_REPLACEMENT;
+	return 1;
+}
+
+static void fbcon_put_cp(uint32_t cp) {
+	fbcon_cursor_erase();
+
+	if (cp == '\n') {
+		fbcon_col = 0;
+		fbcon_advance_row();
+	} else if (cp == '\f') {
+		fbcon_clear();
+		return;
+	} else if (cp == '\r') {
+		fbcon_col = 0;
+	} else if (cp == '\t') {
+		int spaces = 4 - (fbcon_col % 4);
+		for (int i = 0; i < spaces; i++) {
+			fbcon_fill_cell(fbcon_col, fbcon_row);
+			fbcon_col++;
+			if (fbcon_col >= fbcon_cols) {
+				fbcon_wrap_or_stick();
+			}
+		}
+	} else if (cp == '\b') {
+		if (fbcon_col > 0) {
+			fbcon_col--;
+		} else if (fbcon_row > 0) {
+			fbcon_row--;
+			fbcon_col = fbcon_cols - 1;
+		}
+	} else if (cp == '\a') {
+		beepr_beep();
+	} else if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) {
+	} else {
+		fbcon_draw_cell(fbcon_col, fbcon_row, cp);
+		fbcon_col++;
+		if (fbcon_col >= fbcon_cols) {
+			fbcon_wrap_or_stick();
+		}
+	}
+
+	fbcon_cursor_sync();
+}
+
 void fbcon_putchar(char c) {
 	unsigned char uc = (unsigned char)c;
 
@@ -616,53 +714,31 @@ void fbcon_putchar(char c) {
 	}
 
 	if (esc_state != ESC_IDLE) {
-		fbcon_escape(uc);
+		if (uc < 0x80) {
+			fbcon_escape(uc);
+			return;
+		}
+
+		esc_state = ESC_IDLE;
+	}
+
+	uint32_t cp = 0;
+	int r = utf8_feed(uc, &cp);
+	if (r < 0) {
+		fbcon_put_cp(UTF8_REPLACEMENT);
+		r = utf8_feed(uc, &cp);
+	}
+
+	if (r <= 0) {
 		return;
 	}
 
-	if (uc == ESC_BYTE) {
+	if (cp == ESC_BYTE) {
 		esc_state = ESC_PREFIX;
 		return;
 	}
 
-	fbcon_cursor_erase();
-
-	if (c == '\n') {
-		fbcon_col = 0;
-		fbcon_advance_row();
-	} else if (c == '\f') {
-		fbcon_clear();
-		return;
-	} else if (c == '\r') {
-		fbcon_col = 0;
-	} else if (c == '\t') {
-		int spaces = 4 - (fbcon_col % 4);
-		for (int i = 0; i < spaces; i++) {
-			fbcon_fill_cell(fbcon_col, fbcon_row);
-			fbcon_col++;
-			if (fbcon_col >= fbcon_cols) {
-				fbcon_wrap_or_stick();
-			}
-		}
-	} else if (c == '\b') {
-		if (fbcon_col > 0) {
-			fbcon_col--;
-		} else if (fbcon_row > 0) {
-			fbcon_row--;
-			fbcon_col = fbcon_cols - 1;
-		}
-	} else if (c == '\a') {
-		beepr_beep();
-	} else if (uc < 0x20 || uc == 0x7F) {
-	} else {
-		fbcon_draw_cell(fbcon_col, fbcon_row, (uint32_t)uc);
-		fbcon_col++;
-		if (fbcon_col >= fbcon_cols) {
-			fbcon_wrap_or_stick();
-		}
-	}
-
-	fbcon_cursor_sync();
+	fbcon_put_cp(cp);
 }
 
 void fbcon_write(const char* data, size_t size) {
