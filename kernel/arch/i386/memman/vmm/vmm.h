@@ -11,7 +11,7 @@ typedef struct {
 } vmm_usage_t;
 
 void vmm_init(void);
-void vmm_map(uint32_t virt_addr, uint32_t phys_addr, uint32_t flags);
+int vmm_map(uint32_t virt_addr, uint32_t phys_addr, uint32_t flags);
 void vmm_unmap(uint32_t virt_addr);
 void vmm_map_in(void* addr_space, uint32_t virt_addr, uint32_t phys_addr, uint32_t flags);
 

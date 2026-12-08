@@ -59,7 +59,7 @@ void vmm_init(void) {
 	__asm__ __volatile__("mov %%cr3, %%eax\n" "mov %%eax, %%cr3\n" ::: "eax");
 }
 
-void vmm_map(uint32_t virt_addr, uint32_t phys_addr, uint32_t flags) {
+int vmm_map(uint32_t virt_addr, uint32_t phys_addr, uint32_t flags) {
 	uint32_t pde_i = virt_addr >> 22;
 	uint32_t pte_i = (virt_addr >> 12) & 0b1111111111;
 	uint32_t* page_dir = current_page_dir();
@@ -67,7 +67,7 @@ void vmm_map(uint32_t virt_addr, uint32_t phys_addr, uint32_t flags) {
 	if (!(page_dir[pde_i] & PAGE_PRESENT)) {
 		uint32_t pgtable_phys = pmm_allocp();
 		if (pgtable_phys == 0) {
-			return;
+			return -1;
 		}
 
 		page_dir[pde_i] = pgtable_phys | PAGE_PRESENT | PAGE_RW | (flags & PAGE_USER);
@@ -83,6 +83,7 @@ void vmm_map(uint32_t virt_addr, uint32_t phys_addr, uint32_t flags) {
 	table[pte_i] = phys_addr | flags | PAGE_PRESENT;
 
 	__asm__ __volatile__("invlpg (%0)" :: "r"(virt_addr) : "memory");
+	return 0;
 }
 
 void vmm_unmap(uint32_t virt_addr) {

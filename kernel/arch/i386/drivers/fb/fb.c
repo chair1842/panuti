@@ -64,32 +64,93 @@ void fb_init(const void* mbiptr) {
 }
 
 int fb_init_buffer(void) {
-	if (!kernel_fb.present || kernel_fb.addr == 0 || kernel_fb.pitch == 0 || kernel_fb.height == 0) {
+	if (
+		!kernel_fb.present ||
+		kernel_fb.addr == 0 ||
+		kernel_fb.height == 0 ||
+		kernel_fb.bpp == 0 ||
+		kernel_fb.pitch == 0 ||
+		kernel_fb.width == 0 ||
+		kernel_fb.bpp > 32
+	) {
 		return -1;
 	}
 
-	kernel_fb.size = (size_t)kernel_fb.pitch * (size_t)kernel_fb.height;
-	uint32_t pages = (uint32_t)((kernel_fb.size + PAGE_MASK) / PAGE_SIZE);
-	kernel_fb.back = (uint8_t*)vmalloc_pages(pages);
-	if (!kernel_fb.back) {
+	uint64_t min_pitch = ((uint64_t)kernel_fb.width * kernel_fb.bpp + 7u) / 8u;
+	uint64_t size64 = (uint64_t)kernel_fb.pitch * kernel_fb.height;
+	uint64_t addr64 = kernel_fb.addr;
+	if (
+		kernel_fb.pitch < min_pitch ||
+		size64 == 0 ||
+		size64 > (uint64_t)(~(size_t)0) ||
+		addr64 > UINT32_MAX ||
+		size64 - 1u > (uint64_t)UINT32_MAX - addr64
+	) {
+		klog(KLOG_WARN, "fb: invalid framebuffer geometry or address\n");
+		return -1;
+	}
+
+	uint32_t phys_base = (uint32_t)(addr64 & ~(uint64_t)PAGE_MASK);
+	uint32_t offset = (uint32_t)(addr64 & PAGE_MASK);
+	if (phys_base == 0) {
+		klog(KLOG_WARN, "fb: refusing framebuffer mapping of physical page zero\n");
+		return -1;
+	}
+
+	uint64_t pages64 = (size64 + PAGE_MASK) / PAGE_SIZE;
+	uint64_t map_pages64 = (size64 + offset + PAGE_MASK) / PAGE_SIZE;
+	uint64_t map_bytes64 = map_pages64 * PAGE_SIZE;
+	if (
+		pages64 == 0 ||
+		pages64 > UINT32_MAX ||
+		map_pages64 == 0 ||
+		map_pages64 > UINT32_MAX ||
+		(uint64_t)FB_MAP_BASE + map_bytes64 > (1ULL << 32)
+	) {
+		klog(KLOG_WARN, "fb: framebuffer mapping range is too large\n");
+		return -1;
+	}
+
+	uint32_t pages = (uint32_t)pages64;
+	uint32_t map_pages = (uint32_t)map_pages64;
+	uint8_t* back = (uint8_t*)vmalloc_pages(pages);
+	if (!back) {
 		klog(KLOG_WARN, "fb: failed to allocate backbuffer (%u pages)\n", pages);
 		return -1;
 	}
 
-	uint32_t phys_base = (uint32_t)kernel_fb.addr & ~PAGE_MASK;
-	uint32_t offset = (uint32_t)kernel_fb.addr & PAGE_MASK;
-	uint32_t map_pages = (uint32_t)((kernel_fb.size + offset + PAGE_MASK) / PAGE_SIZE);
+	uint32_t mapped = 0;
 	for (uint32_t i = 0; i < map_pages; i++) {
-		memman_map(FB_MAP_BASE + i * PAGE_SIZE, phys_base + i * PAGE_SIZE, MEMMAN_PRESENT | MEMMAN_RW);
+		uint32_t virt = FB_MAP_BASE + i * PAGE_SIZE;
+		uint32_t phys = phys_base + i * PAGE_SIZE;
+		if (memman_map(virt, phys, MEMMAN_PRESENT | MEMMAN_RW) != 0) {
+			klog(KLOG_WARN, "fb: failed to map framebuffer page %u\n", i);
+			goto fail_mapping;
+		}
+		
+		mapped++;
 	}
-	
-	kernel_fb.front = (uint8_t*)(FB_MAP_BASE + offset);
 
+	kernel_fb.size = (size_t)size64;
+	kernel_fb.back = back;
+	kernel_fb.front = (uint8_t*)(FB_MAP_BASE + offset);
 	memset(kernel_fb.back, 0, kernel_fb.size);
 	fb_flip();
 
 	klog(KLOG_INFO, "fb: backbuffer ready (%u bytes)\n", (uint32_t)kernel_fb.size);
 	return 0;
+
+fail_mapping:
+	while (mapped > 0) {
+		mapped--;
+		memman_unmap(FB_MAP_BASE + mapped * PAGE_SIZE);
+	}
+	
+	vmalloc_free_pages(back, pages);
+	kernel_fb.back = NULL;
+	kernel_fb.front = NULL;
+	kernel_fb.size = 0;
+	return -1;
 }
 
 void fb_flip(void) {

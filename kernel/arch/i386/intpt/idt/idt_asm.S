@@ -84,6 +84,8 @@ isr_common:
 	push %es
 	push %fs
 	push %gs
+	
+	cld
 
 	mov $0x10, %ax
 	mov %ax, %ds

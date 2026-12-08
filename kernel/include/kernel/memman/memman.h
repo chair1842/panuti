@@ -16,7 +16,7 @@ typedef struct {
 	uint32_t pt_pages;
 } memman_usage_t;
 
-void memman_map(uint32_t virt, uint32_t phys, uint32_t flags);
+int memman_map(uint32_t virt, uint32_t phys, uint32_t flags);
 void memman_unmap(uint32_t virt);
 void memman_map_in(addr_space_t addr_space, uint32_t virt, uint32_t phys, uint32_t flags);
 

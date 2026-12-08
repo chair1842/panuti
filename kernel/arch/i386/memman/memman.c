@@ -4,8 +4,8 @@
 #include "pmm/pmm.h"
 #include "vmm/vmm.h"
 
-void memman_map(uint32_t virt, uint32_t phys, uint32_t flags) {
-	vmm_map(virt, phys, flags);
+int memman_map(uint32_t virt, uint32_t phys, uint32_t flags) {
+	return vmm_map(virt, phys, flags);
 }
 
 void memman_unmap(uint32_t virt) {

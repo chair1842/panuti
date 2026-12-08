@@ -8,6 +8,8 @@
 # EBX/ESI/EDI/EBP = args 1-4
 # ECX = user ESP, EDX = user return EIP
 sysenter_entry:
+	cld
+	
 	push %edx          # save user return EIP
 	push %ecx          # save user ESP
 

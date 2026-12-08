@@ -52,6 +52,7 @@ boot_page_table:
 .global _start
 .type _start, @function
 _start:
+	cld                         /* Multiboot entry may leave DF set */
 	movl %ebx, %esi
 
 	/* zero out page directory */
@@ -102,6 +103,7 @@ _start:
 
 high_mem:
 	/* now in high memory, safe to use virtual addresses */
+	cld                         /* establish the kernel C ABI's DF=0 invariant */
 	movl $stack_top, %esp
 
 	/* initialize GDT */

@@ -2,6 +2,7 @@
 
 #include <kernel/fbcon/font.h>
 #include <stdint.h>
+#include <limits.h>
 #define _STDINT_H
 #define _UINT64_T
 #include <ssfn.h>
@@ -31,7 +32,7 @@ static int con_yoff;
 // the rest
 
 static uint32_t fb_pack(uint8_t r, uint8_t g, uint8_t b) {
-	return ((uint32_t)r << kernel_fb.red_pos) | ((uint32_t)g << kernel_fb.green_pos) | ((uint32_t)b << kernel_fb.blue_pos);
+	return fb_pack_rgb(((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
 }
 
 static void utf8_encode(uint32_t cp, char out[5]) {
@@ -57,7 +58,22 @@ static void utf8_encode(uint32_t cp, char out[5]) {
 }
 
 int fbcon_font_init() {
-	if (!kernel_fb.back || kernel_fb.bpp != 32) {
+	if (
+		!kernel_fb.back ||
+		kernel_fb.type != KERNEL_FB_TYPE_RGB ||
+		kernel_fb.bpp != 32 ||
+		kernel_fb.width > INT_MAX ||
+		kernel_fb.height > INT_MAX ||
+		kernel_fb.pitch > INT_MAX ||
+		(kernel_fb.pitch & 3u) != 0 ||
+		(uint64_t)kernel_fb.pitch < (uint64_t)kernel_fb.width * 4u
+	) {
+		return -1;
+	}
+
+	if (kernel_fb.red_size != 8 || kernel_fb.green_size != 8 ||
+	    kernel_fb.blue_size != 8) {
+		klog(KLOG_WARN, "fbcon: unsupported RGB channel widths\n");
 		return -1;
 	}
 
@@ -89,6 +105,10 @@ int fbcon_font_init() {
 	
 	ssfn_bbox(&ctx, "M", &cell_w, &cell_h, &cell_left, &cell_top);
 	ssfn_bbox(&ctx, "i", &w2, &h2, &l2, &t2);
+	if (cell_w <= 0 || cell_h <= 0) {
+		klog(KLOG_WARN, "fbcon: font returned invalid cell dimensions\n");
+		return -1;
+	}
 	
 	klog(
 		KLOG_INFO,

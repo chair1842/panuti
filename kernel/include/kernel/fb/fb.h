@@ -28,6 +28,14 @@ typedef struct kernel_fb {
 
 extern kernel_fb_t kernel_fb;
 
+#define KERNEL_FB_TYPE_RGB 1u
+
+static inline uint32_t fb_pack_rgb(uint32_t rgb) {
+	return (((rgb >> 16) & 0xFFu) << kernel_fb.red_pos) |
+	       (((rgb >> 8) & 0xFFu) << kernel_fb.green_pos) |
+	       ((rgb & 0xFFu) << kernel_fb.blue_pos);
+}
+
 void fb_init(const void* mbi);
 int fb_init_buffer(void);
 void fb_flip(void);
@@ -38,7 +46,7 @@ static inline void fb_copy(void* dst, const void* src, size_t n) {
 #if defined(__i386__) || defined(__x86_64__)
 	size_t words = n >> 2;
 	size_t rest = n & 3;
-	__asm__ volatile ("rep movsl" : "+D"(dst), "+S"(src), "+c"(words) : : "memory");
+	__asm__ volatile ("cld; rep movsl" : "+D"(dst), "+S"(src), "+c"(words) : : "cc", "memory");
 	__asm__ volatile ("rep movsb" : "+D"(dst), "+S"(src), "+c"(rest) : : "memory");
 #else
 	uint8_t* d = (uint8_t*)dst;
