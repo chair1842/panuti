@@ -31,5 +31,22 @@ extern kernel_fb_t kernel_fb;
 void fb_init(const void* mbi);
 int fb_init_buffer(void);
 void fb_flip(void);
+void fb_flip_rows(uint32_t y0, uint32_t y1);
+
+// uhhh fuck it let's make merry, ill move this to libc memcpy later
+static inline void fb_copy(void* dst, const void* src, size_t n) {
+#if defined(__i386__) || defined(__x86_64__)
+	size_t words = n >> 2;
+	size_t rest = n & 3;
+	__asm__ volatile ("rep movsl" : "+D"(dst), "+S"(src), "+c"(words) : : "memory");
+	__asm__ volatile ("rep movsb" : "+D"(dst), "+S"(src), "+c"(rest) : : "memory");
+#else
+	uint8_t* d = (uint8_t*)dst;
+	const uint8_t* s = (const uint8_t*)src;
+	while (n--) {
+		*d++ = *s++;
+	}
+#endif
+}
 
 #endif

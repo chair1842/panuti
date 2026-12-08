@@ -97,5 +97,22 @@ void fb_flip(void) {
 		return;
 	}
 
-	memcpy(kernel_fb.front, kernel_fb.back, kernel_fb.size);
+	fb_copy(kernel_fb.front, kernel_fb.back, kernel_fb.size);
+}
+
+void fb_flip_rows(uint32_t y0, uint32_t y1) {
+	if (!kernel_fb.back || !kernel_fb.front || kernel_fb.size == 0) {
+		return;
+	}
+
+	if (y1 > kernel_fb.height) {
+		y1 = kernel_fb.height;
+	}
+
+	if (y0 >= y1) {
+		return;
+	}
+
+	size_t off = (size_t)y0 * kernel_fb.pitch;
+	fb_copy(kernel_fb.front + off, kernel_fb.back + off, (size_t)(y1 - y0) * kernel_fb.pitch);
 }

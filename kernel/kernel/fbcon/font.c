@@ -108,6 +108,17 @@ int fbcon_font_init() {
 	return 0;
 }
 
+fbcon_metrics_t fbcon_font_getmetrics() {
+	fbcon_metrics_t m = {
+		.cell_w = cell_w,
+		.cell_h = cell_h,
+		.xoff = con_xoff,
+		.yoff = con_yoff,
+	};
+
+	return m;
+}
+
 fbcon_size_t fbcon_font_getsize() {
 	fbcon_size_t s = {0};
 
