@@ -3,14 +3,11 @@
 #include <kernel/handle/handle.h>
 #include <kernel/handle/registry.h>
 #include "console.h"
-#include <kernel/txmcon.h>
+#include <kernel/fbcon/fbcon.h>
 
 static int console_write(void* impl, const void* buf, size_t len) {
 	(void)impl;
-	const char* p = (const char*)buf;
-	for (size_t i = 0; i < len; i++) {
-		terminal_putchar(p[i]);
-	}
+	fbcon_write((const char*)buf, len);
 	
 	return (int)len;
 }

@@ -2,7 +2,7 @@
 
 #include <kernel/kpanic.h>
 #include <kernel/cpu.h>
-#include <kernel/txmcon.h>
+#include <kernel/fbcon/fbcon.h>
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -13,8 +13,7 @@ void kpanic_impl(const char *file, int line, const char *fmt, ...) {
 	va_list args;
 	va_start(args, fmt);
 
-	terminal_clear();
-	terminal_fsetcolor(FG_COLOR_PANIC, BG_COLOR_PANIC); 
+	fbcon_fsetcolor(FG_COLOR_PANIC, BG_COLOR_PANIC);
 
 	printf("[PANIC] SYSTEM HALTED\n");
 	printf("[PANIC] RESTART YOUR SYSTEM\n");

@@ -7,7 +7,7 @@
 #include <kernel/fb/fb.h>
 #include <kernel/fb/dvc.h>
 #include <kernel/fbcon/font.h>
-#include <kernel/txmcon.h>
+#include <kernel/fbcon/fbcon.h>
 #include <kernel/beepr.h>
 
 static int fbcon_cols;
@@ -203,6 +203,7 @@ void fbcon_initialize(void) {
 	fbcon_rows = s.rows;
 	fbcon_clear();
 	fbcon_cursor_sync();
+	fbcon_flip();
 }
 
 static void fbcon_advance_row(void) {
@@ -555,6 +556,17 @@ static void fbcon_csi_dispatch(char final) {
 	fbcon_cursor_sync();
 }
 
+static const uint8_t vga_to_ansi[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
+
+static uint32_t fbcon_vga_color(int c) {
+	c &= 15;
+	if (c >= 8) {
+		return ansi_bright_rgb(vga_to_ansi[c - 8]);
+	}
+
+	return ansi_basic_rgb(vga_to_ansi[c]);
+}
+
 static void fbcon_escape(uint8_t byte) {
 	if (esc_state == ESC_PREFIX) {
 		if (byte == '[') {
@@ -669,6 +681,7 @@ static void fbcon_put_cp(uint32_t cp) {
 		fbcon_advance_row();
 	} else if (cp == '\f') {
 		fbcon_clear();
+		fbcon_flip();
 		return;
 	} else if (cp == '\r') {
 		fbcon_col = 0;
@@ -700,6 +713,7 @@ static void fbcon_put_cp(uint32_t cp) {
 	}
 
 	fbcon_cursor_sync();
+	fbcon_flip();
 }
 
 void fbcon_putchar(char c) {
@@ -716,6 +730,10 @@ void fbcon_putchar(char c) {
 	if (esc_state != ESC_IDLE) {
 		if (uc < 0x80) {
 			fbcon_escape(uc);
+			if (esc_state == ESC_IDLE) {
+				fbcon_flip();
+			}
+
 			return;
 		}
 
@@ -752,15 +770,8 @@ void fbcon_writestring(const char* data) {
 }
 
 void fbcon_fsetcolor(enum ansi_color fg_color, enum ansi_color bg_color) {
-	fbcon_fg = ansi_basic_rgb((int)fg_color & 7);
-	if ((int)fg_color >= 8) {
-		fbcon_fg = ansi_bright_rgb((int)fg_color - 8);
-	}
-	
-	fbcon_bg = ansi_basic_rgb((int)bg_color & 7);
-	if ((int)bg_color >= 8) {
-		fbcon_bg = ansi_bright_rgb((int)bg_color - 8);
-	}
+	fbcon_fg = fbcon_vga_color((int)fg_color);
+	fbcon_bg = fbcon_vga_color((int)bg_color);
 }
 
 void fbcon_flip(void) {

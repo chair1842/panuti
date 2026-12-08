@@ -4,7 +4,6 @@
 #include <kernel/sched/task.h>
 #include <kernel/tty.h>
 #include <stdio.h>
-#include <kernel/txmcon.h>
 #include <kernel/sched/sched.h>
 #include <kernel/klog.h>
 #include <kernel/kmsg.h>
@@ -26,6 +25,7 @@
 #include <kernel/acpi.h>
 #include <kernel/fb/fb.h>
 #include <kernel/fb/dvc.h>
+#include <kernel/fbcon/fbcon.h>
 
 static void idle_task_entry(void) {
     while (1) {
@@ -35,7 +35,10 @@ static void idle_task_entry(void) {
 
 void kernel_main(void) {
 	registry_init();
-	terminal_initialize();
+
+	if (fb_init_buffer() == 0) {
+		fbcon_initialize();
+	}
 	
 	registry_mkdir("/dvc");
 	registry_mkdir("/dvc/pata");
@@ -67,7 +70,6 @@ void kernel_main(void) {
 	timedev_clock_register();
 
 	kmsg_init();
-	fb_init_buffer();
 	fb_dvc_init();
 
 	serial_dvc_init();
