@@ -4,7 +4,7 @@
 #include "../../multiboot2.h"
 #include <kernel/klog.h>
 #include <kernel/memman/vmalloc.h>
-#include <kernel/memman/tempmap.h>
+#include <kernel/memman/memman.h>
 #include <kernel/memman/layout.h>
 #include <string.h>
 
@@ -76,6 +76,15 @@ int fb_init_buffer(void) {
 		return -1;
 	}
 
+	uint32_t phys_base = (uint32_t)kernel_fb.addr & ~PAGE_MASK;
+	uint32_t offset = (uint32_t)kernel_fb.addr & PAGE_MASK;
+	uint32_t map_pages = (uint32_t)((kernel_fb.size + offset + PAGE_MASK) / PAGE_SIZE);
+	for (uint32_t i = 0; i < map_pages; i++) {
+		memman_map(FB_MAP_BASE + i * PAGE_SIZE, phys_base + i * PAGE_SIZE, MEMMAN_PRESENT | MEMMAN_RW);
+	}
+	
+	kernel_fb.front = (uint8_t*)(FB_MAP_BASE + offset);
+
 	memset(kernel_fb.back, 0, kernel_fb.size);
 	fb_flip();
 
@@ -84,21 +93,9 @@ int fb_init_buffer(void) {
 }
 
 void fb_flip(void) {
-	if (!kernel_fb.back || kernel_fb.size == 0 || kernel_fb.addr == 0) {
+	if (!kernel_fb.back || !kernel_fb.front || kernel_fb.size == 0) {
 		return;
 	}
 
-	size_t off = 0;
-	size_t chunk_max = (size_t)(ELF_LOAD_SCRATCH - TEMP_MAP_BASE);
-	while (off < kernel_fb.size) {
-		size_t chunk = kernel_fb.size - off;
-		if (chunk > chunk_max) {
-			chunk = chunk_max;
-		}
-
-		uint8_t* front = (uint8_t*)map_physical_temp((uint32_t)kernel_fb.addr + (uint32_t)off, chunk);
-		memcpy(front, kernel_fb.back + off, chunk);
-		unmap_physical_temp(front, chunk);
-		off += chunk;
-	}
+	memcpy(kernel_fb.front, kernel_fb.back, kernel_fb.size);
 }

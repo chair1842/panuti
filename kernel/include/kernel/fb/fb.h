@@ -22,6 +22,7 @@ typedef struct kernel_fb {
 	uint8_t present;
 
 	uint8_t* back;
+	uint8_t* front;
 	size_t size;
 } kernel_fb_t;
 
