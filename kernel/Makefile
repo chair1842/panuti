@@ -16,7 +16,7 @@ BOOTDIR?=$(EXEC_PREFIX)/boot
 INCLUDEDIR?=$(PREFIX)/include
 
 CFLAGS:=$(CFLAGS) -ffreestanding -Wall -Wextra
-CPPFLAGS:=$(CPPFLAGS) -D__is_kernel -Iinclude -Ithird_party/uacpi/include -DUACPI_PHYS_ADDR_IS_32BITS
+CPPFLAGS:=$(CPPFLAGS) -D__is_kernel -Iinclude -Ithird_party/uacpi/include -Ithird_party/ssfn/include -DUACPI_PHYS_ADDR_IS_32BITS
 LDFLAGS:=$(LDFLAGS)
 LIBS:=$(LIBS) -nostdlib -lk -lgcc
 
