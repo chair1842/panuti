@@ -204,10 +204,12 @@ typedef struct {
     ssfn_glyph_t *g;                  /* current glyph pointer */
 #ifdef SSFN_MAXLINES
     uint16_t p[SSFN_MAXLINES*2];
+    uint8_t dec[SSFN_DATA_MAX];       /* pixmap decompression scratch buffer */
 #else
     ssfn_glyph_t ***c[17];            /* glyph cache */
     uint16_t *p;
     char **bufs;                      /* allocated extra buffers */
+    uint8_t *dec;                     /* pixmap decompression scratch buffer */
 #endif
     ssfn_chr_t *rc;                   /* pointer to current character */
     int numbuf, lenbuf, np, ap, ox, oy, ax;
@@ -857,6 +859,7 @@ void ssfn_free(ssfn_t *ctx)
     for(i = 0; i < 5; i++)
         if(ctx->fnt[i]) SSFN_free(ctx->fnt[i]);
     if(ctx->p) SSFN_free(ctx->p);
+    if(ctx->dec) SSFN_free(ctx->dec);
 #endif
     SSFN_memset(ctx, 0, sizeof(ssfn_t));
 }
@@ -877,6 +880,7 @@ int ssfn_mem(ssfn_t *ctx)
     if(!ctx) return 0;
     for(i = 0; i < 5; i++) ret += ctx->len[i] * sizeof(ssfn_font_t*);
     ret += ctx->lenbuf;
+    if(ctx->dec) ret += SSFN_DATA_MAX;
     for(k = 0; k <= 16; k++) {
         if(ctx->c[k]) {
             for(j = 0; j < 256; j++)
@@ -951,7 +955,8 @@ familyfound:
 int ssfn_render(ssfn_t *ctx, ssfn_buf_t *dst, const char *str)
 {
     ssfn_font_t **fl;
-    uint8_t *ptr = NULL, *frg, *end, *tmp, color, ci = 0, cb = 0, cs, dec[65536];
+    uint8_t *ptr = NULL, *frg, *end, *tmp, color, ci = 0, cb = 0, cs;
+    uint8_t *dec = NULL;
     uint16_t r[640];
     uint32_t unicode, P, O, *Op, *Ol, sR, sG, sB, sA, bA;
     int ret = 0, i, j, k, l, p, m, n, o, s, x, y, w, h, H, a, A, b, B, nr, uix, uax;
@@ -1179,6 +1184,13 @@ again:  if(p >= SSFN_FAMILY_BYNAME) { n = 0; m = 4; } else n = m = p;
                 k = (((frg[0] & 0x1F) << 8) | frg[1]) + 1; B = frg[2] + 1; A = frg[3] + 1; x >>= SSFN_PREC; y >>= SSFN_PREC;
                 b = B * h / ctx->f->height; a = A * h / ctx->f->height;
                 if(ctx->g->d < y + a) ctx->g->d = y + a;
+#ifndef SSFN_MAXLINES
+                if(!ctx->dec) {
+                    ctx->dec = (uint8_t*)SSFN_realloc(NULL, SSFN_DATA_MAX);
+                    if(!ctx->dec) return SSFN_ERR_ALLOC;
+                }
+#endif
+                dec = ctx->dec;
                 frg += 4; end = frg + k; i = 0;
                 while(frg < end) {
                     l = ((*frg++) & 0x7F) + 1;
