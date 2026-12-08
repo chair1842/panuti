@@ -18,6 +18,7 @@ There are 2 third-party components
 - uACPI (kernel - acpi)
 - eyalroz/printf (libc - printf)
 - scalable-font2 (ssfn) (kernel - font rendering)
+- Hack (kernel - font)
 
 Each of these projects/components have their own individual licenses,
 and have a LICENSE.md at their top-level directory. Vendored third-party
@@ -42,3 +43,4 @@ Third Party
 - uACPI - MIT
 - eyalroz/printf - MIT
 - scalable-font2 (ssfn) - MIT
+- Hack (font) - MIT
