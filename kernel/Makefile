@@ -150,7 +150,8 @@ kernel/syscall/handlers/path_common.o \
 kernel/syscall/handlers/hpath.o \
 kernel/syscall/handlers/spath.o \
 kernel/fbcon/font.o \
-kernel/fbcon/ssfnw.o
+kernel/fbcon/ssfnw.o \
+kernel/fbcon/fbcon.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \
