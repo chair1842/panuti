@@ -2,6 +2,7 @@
 
 #include <kernel/fb/fb.h>
 #include "../../multiboot2.h"
+#include "../../mtrr.h"
 #include <kernel/klog.h>
 #include <kernel/memman/vmalloc.h>
 #include <kernel/memman/memman.h>
@@ -79,6 +80,7 @@ int fb_init_buffer(void) {
 	uint64_t min_pitch = ((uint64_t)kernel_fb.width * kernel_fb.bpp + 7u) / 8u;
 	uint64_t size64 = (uint64_t)kernel_fb.pitch * kernel_fb.height;
 	uint64_t addr64 = kernel_fb.addr;
+	
 	if (
 		kernel_fb.pitch < min_pitch ||
 		size64 == 0 ||
@@ -90,6 +92,8 @@ int fb_init_buffer(void) {
 		return -1;
 	}
 
+	mtrr_wc_add((uint32_t)addr64, size64);
+
 	uint32_t phys_base = (uint32_t)(addr64 & ~(uint64_t)PAGE_MASK);
 	uint32_t offset = (uint32_t)(addr64 & PAGE_MASK);
 	if (phys_base == 0) {
@@ -100,6 +104,7 @@ int fb_init_buffer(void) {
 	uint64_t pages64 = (size64 + PAGE_MASK) / PAGE_SIZE;
 	uint64_t map_pages64 = (size64 + offset + PAGE_MASK) / PAGE_SIZE;
 	uint64_t map_bytes64 = map_pages64 * PAGE_SIZE;
+	
 	if (
 		pages64 == 0 ||
 		pages64 > UINT32_MAX ||
