@@ -32,5 +32,7 @@ void fbcon_writestring(const char* data);
 void fbcon_fsetcolor(enum ansi_color fg_color, enum ansi_color bg_color);
 void fbcon_flip(void);
 void fbcon_release(void);
+int fbcon_get_rows(void);
+int fbcon_get_cols(void);
 
 #endif

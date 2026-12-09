@@ -72,7 +72,6 @@ kernel/memman/tempmap.o \
 kernel/handle/handle.o \
 kernel/handle/registry.o \
 kernel/handle/mount.o \
-kernel/drivers/console/console.o \
 kernel/drivers/ramblock/ramblock.o \
 kernel/drivers/kdev/null.o \
 kernel/drivers/kdev/zero.o \
@@ -151,7 +150,8 @@ kernel/syscall/handlers/hpath.o \
 kernel/syscall/handlers/spath.o \
 kernel/fbcon/font.o \
 kernel/fbcon/ssfnw.o \
-kernel/fbcon/fbcon.o
+kernel/fbcon/fbcon.o \
+kernel/fbcon/dvc.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

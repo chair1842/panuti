@@ -15,7 +15,6 @@
 #include <kernel/ata/ata.h>
 #include <kernel/pardet.h>
 #include <kernel/cpu.h>
-#include "drivers/console/console.h"
 #include "drivers/kdev/kdev.h"
 #include "drivers/time/time.h"
 #include <kernel/kbd/dvc.h>
@@ -25,6 +24,7 @@
 #include <kernel/acpi.h>
 #include <kernel/fb/fb.h>
 #include <kernel/fb/dvc.h>
+#include <kernel/fbcon/dvc.h>
 #include <kernel/fbcon/fbcon.h>
 
 static void idle_task_entry(void) {
@@ -53,7 +53,7 @@ void kernel_main(void) {
 	meminfo_init();
 	proc_init();
 	
-	console_register();
+	fbcon_dvc_init();
 	
 	kbd_init();
 

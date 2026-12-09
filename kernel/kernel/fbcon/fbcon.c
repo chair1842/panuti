@@ -899,3 +899,11 @@ void fbcon_release(void) {
 	dirty_y0 = 0;
 	dirty_y1 = 0;
 }
+
+int fbcon_get_rows(void) {
+	return fbcon_rows;
+}
+
+int fbcon_get_cols(void) {
+	return fbcon_cols;
+}
