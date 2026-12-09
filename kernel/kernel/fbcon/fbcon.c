@@ -22,12 +22,19 @@ static uint32_t fbcon_default_bg;
 
 #define ESC_BYTE 0x1B
 #define UTF8_REPLACEMENT 0xFFFDu
+#define CSI_MAX_PARAMS 8
 
 typedef enum {
 	ESC_IDLE = 0,
 	ESC_PREFIX,
 	ESC_CSI,
 } esc_state_t;
+
+typedef struct {
+	uint32_t cp;
+	uint32_t fg;
+	uint32_t bg;
+} fbcon_cell_t;
 
 static esc_state_t esc_state = ESC_IDLE;
 static uint8_t fbcon_scroll_wrap = 1;
@@ -41,14 +48,14 @@ static int fbcon_cursor_row = 0;
 static uint32_t* fbcon_cursor_underlay;
 static size_t fbcon_cursor_underlay_width;
 
-#define CSI_MAX_PARAMS 8
+static fbcon_cell_t* fbcon_shadow;
+
 static int csi_params[CSI_MAX_PARAMS];
 static uint8_t csi_param_count;
 static int csi_current;
 static uint8_t csi_has_current;
 static uint8_t csi_private;
 
-// geometry comes from the font, which is what actually draws the cells
 static int cell_w_px(void) {
 	int w = fbcon_font_getmetrics().cell_w;
 	return w > 0 ? w : 8;
@@ -110,14 +117,66 @@ static void fbcon_commit(void) {
 	}
 }
 
+static fbcon_cell_t fbcon_cell_key(uint32_t cp, uint32_t fg, uint32_t bg) {
+	fbcon_cell_t key;
+	if (cp == 0) {
+		cp = ' ';
+	}
+
+	key.cp = cp;
+	key.fg = cp == ' ' ? 0 : (fg & 0x00FFFFFFu);
+	key.bg = bg & 0x00FFFFFFu;
+	return key;
+}
+
+static fbcon_cell_t* fbcon_shadow_at(int col, int row) {
+	if (
+		!fbcon_shadow ||
+		col < 0 ||
+		col >= fbcon_cols ||
+		row < 0 ||
+		row >= fbcon_rows
+	) {
+		return NULL;
+	}
+
+	return &fbcon_shadow[(size_t)row * (size_t)fbcon_cols + (size_t)col];
+}
+
+static void fbcon_shadow_blank_row(int row) {
+	if (!fbcon_shadow || row < 0 || row >= fbcon_rows) {
+		return;
+	}
+
+	fbcon_cell_t blank = fbcon_cell_key(' ', fbcon_fg, fbcon_bg);
+	for (int x = 0; x < fbcon_cols; x++) {
+		fbcon_shadow[(size_t)row * (size_t)fbcon_cols + (size_t)x] = blank;
+	}
+}
+
+static void fbcon_shadow_reset(void) {
+	for (int y = 0; y < fbcon_rows; y++) {
+		fbcon_shadow_blank_row(y);
+	}
+}
+
 static void fbcon_draw_cell(int col, int row, uint32_t cp) {
+	fbcon_cell_t key = fbcon_cell_key(cp, fbcon_fg, fbcon_bg);
+	fbcon_cell_t* cell = fbcon_shadow_at(col, row);
+	if (cell && cell->cp == key.cp && cell->fg == key.fg && cell->bg == key.bg) {
+		return;
+	}
+
 	fbcon_font_putchar(col, row, cp, fbcon_fg, fbcon_bg);
+	if (cell) {
+		*cell = key;
+	}
+
 	fbcon_mark_row(row);
 }
 
 static void fbcon_fill_cell(int col, int row) {
-	fbcon_font_putchar(col, row, ' ', fbcon_fg, fbcon_bg);
-	fbcon_mark_row(row);
+	fbcon_draw_cell(col, row, ' ');
 }
 
 static void fbcon_cursor_draw(void) {
@@ -238,6 +297,16 @@ static void fbcon_scroll(void) {
 		}
 	}
 
+	if (fbcon_shadow) {
+		memmove(
+			fbcon_shadow,
+			fbcon_shadow + fbcon_cols,
+			(size_t)(fbcon_rows - 1) * (size_t)fbcon_cols * sizeof(fbcon_cell_t)
+		);
+
+		fbcon_shadow_blank_row(fbcon_rows - 1);
+	}
+
 	fbcon_mark_dirty(yo, text_h);
 	fbcon_row = fbcon_rows - 1;
 }
@@ -248,6 +317,7 @@ static void fbcon_clear(void) {
 	fbcon_col = 0;
 	esc_state = ESC_IDLE;
 	utf8_need = 0;
+	fbcon_shadow_reset();
 	if (!kernel_fb.back) {
 		return;
 	}
@@ -272,6 +342,11 @@ void fbcon_initialize(void) {
 		fbcon_cursor_underlay_width = 0;
 	}
 
+	if (fbcon_shadow) {
+		kfree(fbcon_shadow);
+		fbcon_shadow = NULL;
+	}
+
 	fbcon_default_fg = 0xAAAAAA;
 	fbcon_default_bg = 0x000000;
 	fbcon_fg = fbcon_default_fg;
@@ -291,7 +366,12 @@ void fbcon_initialize(void) {
 	fbcon_size_t s = fbcon_font_getsize();
 	fbcon_cols = s.cols;
 	fbcon_rows = s.rows;
-	
+
+	size_t cells = (size_t)fbcon_cols * (size_t)fbcon_rows;
+	if (cells > 0 && cells <= UINT32_MAX / sizeof(fbcon_cell_t)) {
+		fbcon_shadow = kmalloc((uint32_t)(cells * sizeof(fbcon_cell_t)), 4u);
+	}
+
 	int cw = cell_w_px();
 	if (cw > 0 && (uint64_t)cw * 2u * sizeof(uint32_t) <= UINT32_MAX) {
 		fbcon_cursor_underlay = kmalloc((uint32_t)((size_t)cw * 2u * sizeof(uint32_t)), 4u);
