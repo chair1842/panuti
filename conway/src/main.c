@@ -16,6 +16,10 @@
 #define MIN_FPS 1
 #define MAX_FPS 60
 
+#define DEFAULT_CELL_PX 8
+#define MIN_CELL_PX 1
+#define MAX_CELL_PX 64
+
 #define ANSI_CLEAR "\033[0m\033[2J\033[H"
 #define ANSI_HIDE_CURSOR "\033[?25l"
 #define ANSI_NO_WRAP "\033[?7l"
@@ -23,6 +27,7 @@
 #define ANSI_ALIVE "\033[0;92m"
 #define ANSI_STATUS "\033[0;37m"
 #define CELL_ALIVE "\xE2\x96\x88"
+#define PX_ALIVE 0x55FF55
 
 static int board_w = LIFE_W;
 static int board_h = LIFE_H;
@@ -32,6 +37,18 @@ static unsigned char* cur;
 static unsigned char* next;
 static char* render_buf;
 
+static bool fb_mode;
+static int cell_px = DEFAULT_CELL_PX;
+static int fb_fd = -1;
+static int flip_fd = -1;
+static int fb_w;
+static int fb_h;
+static int fb_pitch;
+static int fb_pos[3];
+static int fb_size[3];
+static unsigned char* fb_prev;
+static unsigned char* fb_band;
+
 static const char HELP[] =
 	"conway - Conway's Game of Life\n\n"
 	"usage:\n"
@@ -39,10 +56,13 @@ static const char HELP[] =
 	"options:\n"
 	"  -n <steps> - how many steps the simulation runs for (default 300)\n"
 	"  -f <fps> - simulation speed, 1-60 (default 60)\n"
+	"  -c <px> - cell size in pixels on the framebuffer, 1-64 (default 8)\n"
+	"  -t - draw in the terminal even if there is a framebuffer\n"
 	"  -s <path> - save the final board state to a file\n"
 	"  -p - read the starting board from the in stream\n"
 	"  -h - print this help message\n\n"
-	"the board fills the terminal and wraps around at the edges.\n"
+	"the board fills the framebuffer (or the terminal with -t, or when there is no framebuffer)\n"
+	"and wraps around at the edges.\n"
 	"without -p it starts from a random state.\n";
 
 // a sink so fctprintf can append straight into the render buffer
@@ -57,9 +77,14 @@ static void sink_put(char c, void* extra) {
 }
 
 static int uptime_read(int fd, long* out) {
+	// the handle is a snapshot, seeking back to the start takes a new reading
+	if (handle_seek(fd, 0, SEEK_SET) < 0) {
+		return -1;
+	}
+
 	char buf[32];
 	int n = handle_read(fd, buf, sizeof(buf) - 1);
-	if (n < 0) {
+	if (n <= 0) {
 		return -1;
 	}
 
@@ -131,22 +156,10 @@ static size_t ansi_cursor(char* buf, size_t n, int row, int col) {
 	return n;
 }
 
-static void read_tty_dim(const char* base, const char* leaf, int* out) {
-	char path[160];
-	size_t blen = strlen(base);
-	size_t llen = strlen(leaf);
-
-	if (blen + 1 + llen + 1 > sizeof(path)) {
-		return;
-	}
-
-	memcpy(path, base, blen);
-	path[blen] = '/';
-	memcpy(path + blen + 1, leaf, llen + 1);
-
+static int read_uint_path(const char* path, int* out) {
 	int fd = handle_open(path);
 	if (fd < 0) {
-		return;
+		return -1;
 	}
 
 	char buf[16];
@@ -154,7 +167,7 @@ static void read_tty_dim(const char* base, const char* leaf, int* out) {
 	handle_close(fd);
 
 	if (n <= 0) {
-		return;
+		return -1;
 	}
 
 	buf[n] = '\0';
@@ -171,11 +184,33 @@ static void read_tty_dim(const char* base, const char* leaf, int* out) {
 		} else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
 			break;
 		} else {
-			return;
+			return -1;
 		}
 	}
 
-	if (!seen || value <= 0) {
+	if (!seen) {
+		return -1;
+	}
+
+	*out = value;
+	return 0;
+}
+
+static void read_tty_dim(const char* base, const char* leaf, int* out) {
+	char path[160];
+	size_t blen = strlen(base);
+	size_t llen = strlen(leaf);
+
+	if (blen + 1 + llen + 1 > sizeof(path)) {
+		return;
+	}
+
+	memcpy(path, base, blen);
+	path[blen] = '/';
+	memcpy(path + blen + 1, leaf, llen + 1);
+
+	int value = 0;
+	if (read_uint_path(path, &value) != 0 || value <= 0) {
 		return;
 	}
 
@@ -319,6 +354,158 @@ static bool write_all(int fd, const char* data, size_t len) {
 	return true;
 }
 
+static int fb_setup(void) {
+	int w = 0;
+	int h = 0;
+	int pitch = 0;
+	int bpp = 0;
+	int pos[3];
+	int size[3];
+
+	if (!nexist("/dvc/fb/data") || !nexist("/dvc/fb/flip")) {
+		return -1;
+	}
+
+	if (
+		read_uint_path("/dvc/fb/width", &w) != 0 ||
+		read_uint_path("/dvc/fb/height", &h) != 0 ||
+		read_uint_path("/dvc/fb/pitch", &pitch) != 0 ||
+		read_uint_path("/dvc/fb/bpp", &bpp) != 0 ||
+		read_uint_path("/dvc/fb/red_pos", &pos[0]) != 0 ||
+		read_uint_path("/dvc/fb/green_pos", &pos[1]) != 0 ||
+		read_uint_path("/dvc/fb/blue_pos", &pos[2]) != 0 ||
+		read_uint_path("/dvc/fb/red_size", &size[0]) != 0 ||
+		read_uint_path("/dvc/fb/green_size", &size[1]) != 0 ||
+		read_uint_path("/dvc/fb/blue_size", &size[2]) != 0
+	) {
+		return -1;
+	}
+
+	if (bpp != 32 || w <= 0 || h <= 0 || pitch < w * 4) {
+		return -1;
+	}
+
+	for (int i = 0; i < 3; i++) {
+		if (size[i] < 1 || size[i] > 8 || pos[i] < 0 || pos[i] + size[i] > 32) {
+			return -1;
+		}
+	}
+
+	if (w / cell_px < 1 || h / cell_px < 1) {
+		return -1;
+	}
+
+	fb_w = w;
+	fb_h = h;
+	fb_pitch = pitch;
+
+	for (int i = 0; i < 3; i++) {
+		fb_pos[i] = pos[i];
+		fb_size[i] = size[i];
+	}
+
+	board_w = w / cell_px;
+	board_h = h / cell_px;
+	return 0;
+}
+
+static uint32_t fb_pack(uint32_t rgb) {
+	uint32_t r = (rgb >> 16) & 0xFF;
+	uint32_t g = (rgb >> 8) & 0xFF;
+	uint32_t b = rgb & 0xFF;
+
+	return ((r >> (8 - fb_size[0])) << fb_pos[0]) | ((g >> (8 - fb_size[1])) << fb_pos[1]) | ((b >> (8 - fb_size[2])) << fb_pos[2]);
+}
+
+static void fb_end(void) {
+	if (flip_fd >= 0) {
+		handle_close(flip_fd);
+		flip_fd = -1;
+	}
+
+	if (fb_fd >= 0) {
+		handle_close(fb_fd);
+		fb_fd = -1;
+	}
+
+	free(fb_prev);
+	free(fb_band);
+	fb_prev = NULL;
+	fb_band = NULL;
+}
+
+static int fb_begin(void) {
+	size_t band_bytes = (size_t)cell_px * (size_t)fb_pitch;
+
+	fb_prev = calloc(board_cells, 1);
+	fb_band = calloc(band_bytes, 1);
+	if (!fb_prev || !fb_band) {
+		fb_end();
+		return -1;
+	}
+
+	fb_fd = handle_open("/dvc/fb/data");
+	if (fb_fd < 0) {
+		fb_end();
+		return -1;
+	}
+
+	flip_fd = handle_open("/dvc/fb/flip");
+	if (flip_fd < 0) {
+		fb_end();
+		return -1;
+	}
+
+	for (int y = 0; y < fb_h; y += cell_px) {
+		int rows = fb_h - y < cell_px ? fb_h - y : cell_px;
+
+		if (!write_all(fb_fd, (const char*)fb_band, (size_t)rows * (size_t)fb_pitch)) {
+			fb_end();
+			return -1;
+		}
+	}
+
+	activate(flip_fd);
+	return 0;
+}
+
+static void render_fb(void) {
+	uint32_t alive = fb_pack(PX_ALIVE);
+
+	int fill = cell_px > 2 ? cell_px - 1 : cell_px;
+	uint32_t* line = (uint32_t*)fb_band;
+
+	for (int by = 0; by < board_h; by++) {
+		const unsigned char* row = cur + (size_t)by * (size_t)board_w;
+		unsigned char* seen = fb_prev + (size_t)by * (size_t)board_w;
+
+		if (memcmp(row, seen, (size_t)board_w) == 0) {
+			continue;
+		}
+
+		for (int x = 0; x < board_w; x++) {
+			for (int px = 0; px < cell_px; px++) {
+				line[x * cell_px + px] = (row[x] && px < fill) ? alive : 0;
+			}
+		}
+
+		for (int r = 1; r < fill; r++) {
+			memcpy(fb_band + (size_t)r * (size_t)fb_pitch, fb_band, (size_t)fb_pitch);
+		}
+
+		off_t off = (off_t)by * (off_t)cell_px * (off_t)fb_pitch;
+		if (handle_seek(fb_fd, off, SEEK_SET) < 0) {
+			continue;
+		}
+
+		if (write_all(fb_fd, (const char*)fb_band, (size_t)cell_px * (size_t)fb_pitch)) {
+			memcpy(seen, row, (size_t)board_w);
+		}
+	}
+
+	activate(flip_fd);
+}
+
 static int save_state(const char* path) {
 	if (!nexist(path)) {
 		if (panutisysf_mkfile(path) < 0) {
@@ -353,6 +540,14 @@ static int save_state(const char* path) {
 	return ok ? 0 : -1;
 }
 
+static void draw(long gen, long steps, int alive, int fps) {
+	if (fb_mode) {
+		render_fb();
+	} else {
+		render(gen, steps, alive, fps);
+	}
+}
+
 static bool parse_long(const char* text, long* out) {
 	if (*text == '\0') {
 		return false;
@@ -377,6 +572,7 @@ int main(int argc, char** argv) {
 	int fps = DEFAULT_FPS;
 	const char* save_path = NULL;
 	bool use_start = false;
+	bool force_text = false;
 
 	for (int i = 1; i < argc; i++) {
 		const char* a = argv[i];
@@ -405,6 +601,22 @@ int main(int argc, char** argv) {
 			}
 
 			fps = (int)f;
+		} else if (strcmp(a, "-t") == 0) {
+			force_text = true;
+		} else if (strcmp(a, "-c") == 0) {
+			long c;
+
+			if (i + 1 >= argc || !parse_long(argv[++i], &c)) {
+				printf("conway: -c needs a whole number of pixels\n");
+				return -1;
+			}
+
+			if (c < MIN_CELL_PX || c > MAX_CELL_PX) {
+				printf("conway: cell size must be between %d and %d\n", MIN_CELL_PX, MAX_CELL_PX);
+				return -1;
+			}
+
+			cell_px = (int)c;
 		} else if (strcmp(a, "-s") == 0) {
 			if (i + 1 >= argc) {
 				printf("conway: -s needs a path\n");
@@ -419,7 +631,11 @@ int main(int argc, char** argv) {
 		}
 	}
 
-	read_tty_size();
+	if (!force_text && fb_setup() == 0) {
+		fb_mode = true;
+	} else {
+		read_tty_size();
+	}
 
 	board_cells = (size_t)board_w * (size_t)board_h;
 	cur = malloc(board_cells);
@@ -465,11 +681,22 @@ int main(int argc, char** argv) {
 
 	int alive = life_count(cur, board_w, board_h);
 
-	printf(ANSI_CLEAR);
-	stream_write(0, ANSI_NO_WRAP, sizeof(ANSI_NO_WRAP) - 1);
+	if (fb_mode) {
+		if (fb_begin() != 0) {
+			printf("conway: cannot take the framebuffer, is something else using it?\n");
+			handle_close(uptime_fd);
+			free(cur);
+			free(next);
+			free(render_buf);
+			return -1;
+		}
+	} else {
+		printf(ANSI_CLEAR);
+		stream_write(0, ANSI_NO_WRAP, sizeof(ANSI_NO_WRAP) - 1);
+	}
 
 	long acc = 0;
-	render(0, steps, alive, fps);
+	draw(0, steps, alive, fps);
 
 	for (long gen = 1; gen <= steps; gen++) {
 		if (frame_wait(uptime_fd, fps, &base, &acc) != 0) {
@@ -478,17 +705,24 @@ int main(int argc, char** argv) {
 
 		alive = life_step(cur, next, board_w, board_h);
 		memcpy(cur, next, board_cells);
-		render(gen, steps, alive, fps);
+		draw(gen, steps, alive, fps);
 	}
 
 	handle_close(uptime_fd);
+
+	if (fb_mode) {
+		fb_end();
+	}
 
 	if (save_path && save_state(save_path) != 0) {
 		printf("conway: could not save to '%s'\n", save_path);
 	}
 
-	stream_write(0, ANSI_RESTORE, sizeof(ANSI_RESTORE) - 1);
-	printf(ANSI_CLEAR);
+	if (!fb_mode) {
+		stream_write(0, ANSI_RESTORE, sizeof(ANSI_RESTORE) - 1);
+		printf(ANSI_CLEAR);
+	}
+
 	printf("conway: ran %ld steps, %d cells alive\n", steps, alive);
 
 	free(cur);
