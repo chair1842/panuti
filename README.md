@@ -34,7 +34,7 @@ so moral of the story is to not mount at foot.
 
 - ~~tty subsystem~~
 - ~~framebuffer~~
-- framebuffer console
+- ~~framebuffer console~~
 - realtek RTL8139 driver
 - internet (so fucking vague)
 - SATA + AHCI
