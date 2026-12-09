@@ -38,7 +38,9 @@ static inline uint32_t fb_pack_rgb(uint32_t rgb) {
 
 void fb_init(const void* mbi);
 int fb_init_buffer(void);
+void fb_mark_dirty(int x, int y, int w, int h);
 void fb_flip(void);
+void fb_flip_all(void);
 void fb_flip_rows(uint32_t y0, uint32_t y1);
 void fb_flip_rect(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
 

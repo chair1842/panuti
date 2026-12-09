@@ -75,63 +75,10 @@ static int yoff_px(void) {
 	return fbcon_font_getmetrics().yoff;
 }
 
-static int dirty_x0;
-static int dirty_x1;
-static int dirty_y0;
-static int dirty_y1;
-
 static uint8_t fbcon_batching;
 
-static void fbcon_mark_dirty(int x, int y, int w, int h) {
-	if (x < 0) {
-		w += x;
-		x = 0;
-	}
-
-	if (y < 0) {
-		h += y;
-		y = 0;
-	}
-
-	if (x + w > (int)kernel_fb.width) {
-		w = (int)kernel_fb.width - x;
-	}
-
-	if (y + h > (int)kernel_fb.height) {
-		h = (int)kernel_fb.height - y;
-	}
-
-	if (w <= 0 || h <= 0) {
-		return;
-	}
-
-	if (dirty_x1 <= dirty_x0 || dirty_y1 <= dirty_y0) {
-		dirty_x0 = x;
-		dirty_x1 = x + w;
-		dirty_y0 = y;
-		dirty_y1 = y + h;
-		return;
-	}
-
-	if (x < dirty_x0) {
-		dirty_x0 = x;
-	}
-
-	if (x + w > dirty_x1) {
-		dirty_x1 = x + w;
-	}
-
-	if (y < dirty_y0) {
-		dirty_y0 = y;
-	}
-
-	if (y + h > dirty_y1) {
-		dirty_y1 = y + h;
-	}
-}
-
 static void fbcon_mark_cell(int col, int row) {
-	fbcon_mark_dirty(
+	fb_mark_dirty(
 		xoff_px() + col * cell_w_px(),
 		yoff_px() + row * cell_h_px(),
 		cell_w_px(),
@@ -347,7 +294,7 @@ static void fbcon_scroll(void) {
 		fbcon_shadow_blank_row(fbcon_rows - 1);
 	}
 
-	fbcon_mark_dirty(xo, yo, text_w, text_h);
+	fb_mark_dirty(xo, yo, text_w, text_h);
 	fbcon_row = fbcon_rows - 1;
 }
 
@@ -370,7 +317,7 @@ static void fbcon_clear(void) {
 		}
 	}
 	
-	fbcon_mark_dirty(0, 0, (int)kernel_fb.width, (int)kernel_fb.height);
+	fb_mark_dirty(0, 0, (int)kernel_fb.width, (int)kernel_fb.height);
 	fbcon_cursor_sync();
 }
 
@@ -1004,14 +951,7 @@ void fbcon_flip(void) {
 		return;
 	}
 
-	if (dirty_x1 > dirty_x0 && dirty_y1 > dirty_y0) {
-		fb_flip_rect((uint32_t)dirty_x0, (uint32_t)dirty_y0, (uint32_t)dirty_x1, (uint32_t)dirty_y1);
-	}
-
-	dirty_x0 = 0;
-	dirty_x1 = 0;
-	dirty_y0 = 0;
-	dirty_y1 = 0;
+	fb_flip();
 }
 
 void fbcon_release(void) {
@@ -1020,12 +960,7 @@ void fbcon_release(void) {
 	}
 
 	fbcon_clear();
-	fb_flip();
-	
-	dirty_x0 = 0;
-	dirty_x1 = 0;
-	dirty_y0 = 0;
-	dirty_y1 = 0;
+	fb_flip_all();
 }
 
 int fbcon_get_rows(void) {

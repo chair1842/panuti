@@ -171,6 +171,25 @@ static int fb_data_read(void* impl, void* buf, size_t len) {
 	return (int)n;
 }
 
+static void fb_data_mark_written(size_t pos, size_t n) {
+	if (n == 0 || kernel_fb.pitch == 0) {
+		return;
+	}
+
+	size_t last = pos + n - 1;
+	size_t y0 = pos / kernel_fb.pitch;
+	size_t y1 = last / kernel_fb.pitch;
+
+	size_t x0 = 0;
+	size_t x1 = kernel_fb.width;
+	if (y0 == y1) {
+		x0 = (pos % kernel_fb.pitch) / 4;
+		x1 = (last % kernel_fb.pitch) / 4 + 1;
+	}
+
+	fb_mark_dirty((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0 + 1));
+}
+
 static int fb_data_write(void* impl, const void* buf, size_t len) {
 	fb_data_handle_t* h = (fb_data_handle_t*)impl;
 	if (!kernel_fb.back || h->pos >= kernel_fb.size) {
@@ -181,6 +200,7 @@ static int fb_data_write(void* impl, const void* buf, size_t len) {
 	size_t n = (avail < len) ? avail : len;
 	
 	memcpy(kernel_fb.back + h->pos, buf, n);
+	fb_data_mark_written(h->pos, n);
 	h->pos += n;
 	
 	return (int)n;

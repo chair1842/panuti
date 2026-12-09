@@ -140,7 +140,7 @@ int fb_init_buffer(void) {
 	kernel_fb.back = back;
 	kernel_fb.front = (uint8_t*)(FB_MAP_BASE + offset);
 	memset(kernel_fb.back, 0, kernel_fb.size);
-	fb_flip();
+	fb_flip_all();
 
 	klog(KLOG_INFO, "fb: backbuffer ready (%u bytes)\n", (uint32_t)kernel_fb.size);
 	return 0;
@@ -158,7 +158,76 @@ fail_mapping:
 	return -1;
 }
 
+static int dirty_x0;
+static int dirty_x1;
+static int dirty_y0;
+static int dirty_y1;
+
+void fb_mark_dirty(int x, int y, int w, int h) {
+	if (x < 0) {
+		w += x;
+		x = 0;
+	}
+
+	if (y < 0) {
+		h += y;
+		y = 0;
+	}
+
+	if (x + w > (int)kernel_fb.width) {
+		w = (int)kernel_fb.width - x;
+	}
+
+	if (y + h > (int)kernel_fb.height) {
+		h = (int)kernel_fb.height - y;
+	}
+
+	if (w <= 0 || h <= 0) {
+		return;
+	}
+
+	if (dirty_x1 <= dirty_x0 || dirty_y1 <= dirty_y0) {
+		dirty_x0 = x;
+		dirty_x1 = x + w;
+		dirty_y0 = y;
+		dirty_y1 = y + h;
+		return;
+	}
+
+	if (x < dirty_x0) {
+		dirty_x0 = x;
+	}
+
+	if (x + w > dirty_x1) {
+		dirty_x1 = x + w;
+	}
+
+	if (y < dirty_y0) {
+		dirty_y0 = y;
+	}
+
+	if (y + h > dirty_y1) {
+		dirty_y1 = y + h;
+	}
+}
+
 void fb_flip(void) {
+	if (dirty_x1 > dirty_x0 && dirty_y1 > dirty_y0) {
+		fb_flip_rect((uint32_t)dirty_x0, (uint32_t)dirty_y0, (uint32_t)dirty_x1, (uint32_t)dirty_y1);
+	}
+
+	dirty_x0 = 0;
+	dirty_x1 = 0;
+	dirty_y0 = 0;
+	dirty_y1 = 0;
+}
+
+void fb_flip_all(void) {
+	dirty_x0 = 0;
+	dirty_x1 = 0;
+	dirty_y0 = 0;
+	dirty_y1 = 0;
+
 	if (!kernel_fb.back || !kernel_fb.front || kernel_fb.size == 0) {
 		return;
 	}
