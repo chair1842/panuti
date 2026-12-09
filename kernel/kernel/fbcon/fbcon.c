@@ -47,6 +47,7 @@ static int fbcon_cursor_col = 0;
 static int fbcon_cursor_row = 0;
 static uint32_t* fbcon_cursor_underlay;
 static size_t fbcon_cursor_underlay_width;
+static size_t fbcon_cursor_underlay_height;
 
 static fbcon_cell_t* fbcon_shadow;
 
@@ -202,7 +203,7 @@ static void fbcon_cursor_draw(void) {
 
 	int cw = cell_w_px();
 	int ch = cell_h_px();
-	if (cw <= 0 || ch < 2 || (size_t)cw > fbcon_cursor_underlay_width) {
+	if (cw <= 0 || ch <= 0 || (size_t)cw > fbcon_cursor_underlay_width || (size_t)ch > fbcon_cursor_underlay_height) {
 		return;
 	}
 
@@ -212,17 +213,24 @@ static void fbcon_cursor_draw(void) {
 	    yo + ch > (int)kernel_fb.height) {
 		return;
 	}
-	uint32_t fg = 0xFF000000u | fb_pack_rgb(fbcon_fg);
 
-	for (int y = 0; y < 2; y++) {
+	fbcon_cell_t* cell = fbcon_shadow_at(fbcon_cursor_col, fbcon_cursor_row);
+	uint32_t cp = ' ';
+	uint32_t glyph = fbcon_bg;
+	if (cell) {
+		cp = cell->cp;
+		glyph = cell->bg;
+	}
+
+	for (int y = 0; y < ch; y++) {
 		uint32_t* line = (uint32_t*)(kernel_fb.back +
-			(size_t)(yo + ch - 2 + y) * kernel_fb.pitch + (size_t)xo * 4);
+			(size_t)(yo + y) * kernel_fb.pitch + (size_t)xo * 4);
 		for (int x = 0; x < cw; x++) {
 			fbcon_cursor_underlay[(size_t)y * cw + x] = line[x];
-			line[x] = fg;
 		}
 	}
-	
+
+	fbcon_font_putchar(fbcon_cursor_col, fbcon_cursor_row, cp, glyph, fbcon_fg);
 	fbcon_mark_row(fbcon_cursor_row);
 	fbcon_cursor_drawn = 1;
 }
@@ -231,23 +239,27 @@ static void fbcon_cursor_erase(void) {
 	if (!fbcon_cursor_drawn) {
 		return;
 	}
+	
 	int cw = cell_w_px();
 	int ch = cell_h_px();
 	int xo = xoff_px() + fbcon_cursor_col * cw;
 	int yo = yoff_px() + fbcon_cursor_row * ch;
+
+	// this if statement gen so big
 	if (
 		fbcon_cursor_underlay &&
 		cw > 0 &&
-		ch >= 2 &&
+		ch > 0 &&
 		(size_t)cw <= fbcon_cursor_underlay_width &&
+		(size_t)ch <= fbcon_cursor_underlay_height &&
 		xo >= 0 &&
 		yo >= 0 &&
 		xo + cw <= (int)kernel_fb.width &&
 		yo + ch <= (int)kernel_fb.height
 	) {
-		for (int y = 0; y < 2; y++) {
+		for (int y = 0; y < ch; y++) {
 			uint32_t* line = (uint32_t*)(kernel_fb.back +
-				(size_t)(yo + ch - 2 + y) * kernel_fb.pitch + (size_t)xo * 4);
+				(size_t)(yo + y) * kernel_fb.pitch + (size_t)xo * 4);
 			
 			for (int x = 0; x < cw; x++) {
 				line[x] = fbcon_cursor_underlay[(size_t)y * cw + x];
@@ -256,6 +268,7 @@ static void fbcon_cursor_erase(void) {
 		
 		fbcon_mark_row(fbcon_cursor_row);
 	}
+	
 	fbcon_cursor_drawn = 0;
 }
 
@@ -340,6 +353,7 @@ void fbcon_initialize(void) {
 		kfree(fbcon_cursor_underlay);
 		fbcon_cursor_underlay = NULL;
 		fbcon_cursor_underlay_width = 0;
+		fbcon_cursor_underlay_height = 0;
 	}
 
 	if (fbcon_shadow) {
@@ -373,10 +387,12 @@ void fbcon_initialize(void) {
 	}
 
 	int cw = cell_w_px();
-	if (cw > 0 && (uint64_t)cw * 2u * sizeof(uint32_t) <= UINT32_MAX) {
-		fbcon_cursor_underlay = kmalloc((uint32_t)((size_t)cw * 2u * sizeof(uint32_t)), 4u);
+	int ch = cell_h_px();
+	if (cw > 0 && ch > 0 && (uint64_t)cw * (uint64_t)ch * sizeof(uint32_t) <= UINT32_MAX) {
+		fbcon_cursor_underlay = kmalloc((uint32_t)((size_t)cw * (size_t)ch * sizeof(uint32_t)), 4u);
 		if (fbcon_cursor_underlay) {
 			fbcon_cursor_underlay_width = (size_t)cw;
+			fbcon_cursor_underlay_height = (size_t)ch;
 		}
 	}
 	
