@@ -19,17 +19,17 @@ bool life_is_alive(char c) {
 	}
 }
 
-int life_count(const unsigned char* board) {
+int life_count(const unsigned char* board, int w, int h) {
 	int alive = 0;
 
-	for (int i = 0; i < LIFE_CELLS; i++) {
+	for (int i = 0; i < w * h; i++) {
 		alive += board[i] ? 1 : 0;
 	}
 
 	return alive;
 }
 
-static int neighbours(const unsigned char* board, int x, int y) {
+static int neighbours(const unsigned char* board, int x, int y, int w, int h) {
 	int count = 0;
 
 	for (int dy = -1; dy <= 1; dy++) {
@@ -38,30 +38,30 @@ static int neighbours(const unsigned char* board, int x, int y) {
 				continue;
 			}
 
-			int nx = (x + dx + LIFE_W) % LIFE_W;
-			int ny = (y + dy + LIFE_H) % LIFE_H;
-			count += board[ny * LIFE_W + nx] ? 1 : 0;
+			int nx = (x + dx + w) % w;
+			int ny = (y + dy + h) % h;
+			count += board[ny * w + nx] ? 1 : 0;
 		}
 	}
 
 	return count;
 }
 
-int life_step(const unsigned char* board, unsigned char* next) {
+int life_step(const unsigned char* board, unsigned char* next, int w, int h) {
 	int alive = 0;
 
-	for (int y = 0; y < LIFE_H; y++) {
-		for (int x = 0; x < LIFE_W; x++) {
-			int n = neighbours(board, x, y);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			int n = neighbours(board, x, y, w, h);
 			unsigned char live;
 
-			if (board[y * LIFE_W + x]) {
+			if (board[y * w + x]) {
 				live = (n == 2 || n == 3);
 			} else {
 				live = (n == 3);
 			}
 
-			next[y * LIFE_W + x] = live;
+			next[y * w + x] = live;
 			alive += live;
 		}
 	}
@@ -69,8 +69,8 @@ int life_step(const unsigned char* board, unsigned char* next) {
 	return alive;
 }
 
-void life_parse(const char* data, size_t len, unsigned char* board) {
-	memset(board, 0, LIFE_CELLS);
+void life_parse(const char* data, size_t len, unsigned char* board, int w, int h) {
+	memset(board, 0, (size_t)w * (size_t)h);
 
 	int x = 0;
 	int y = 0;
@@ -83,7 +83,7 @@ void life_parse(const char* data, size_t len, unsigned char* board) {
 		}
 
 		if (c == '\n') {
-			if (++y >= LIFE_H) {
+			if (++y >= h) {
 				break;
 			}
 
@@ -91,20 +91,20 @@ void life_parse(const char* data, size_t len, unsigned char* board) {
 			continue;
 		}
 
-		if (y < LIFE_H && x < LIFE_W) {
-			board[y * LIFE_W + x] = life_is_alive(c) ? 1 : 0;
+		if (y < h && x < w) {
+			board[y * w + x] = life_is_alive(c) ? 1 : 0;
 		}
 
 		x++;
 	}
 }
 
-void life_format(const unsigned char* board, char* out) {
-	for (int y = 0; y < LIFE_H; y++) {
-		for (int x = 0; x < LIFE_W; x++) {
-			out[y * (LIFE_W + 1) + x] = board[y * LIFE_W + x] ? '#' : '.';
+void life_format(const unsigned char* board, char* out, int w, int h) {
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			out[y * (w + 1) + x] = board[y * w + x] ? '#' : '.';
 		}
 
-		out[y * (LIFE_W + 1) + LIFE_W] = '\n';
+		out[y * (w + 1) + w] = '\n';
 	}
 }

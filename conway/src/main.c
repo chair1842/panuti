@@ -9,14 +9,10 @@
 #include <panuti/stat.h>
 #include <panuti/stream.h>
 #include <panuti/syscall/syscallsf.h>
-
 #include "life.h"
 
-#define STATUS_ROW LIFE_H
-#define SCREEN_H (LIFE_H + 1)
-
 #define DEFAULT_STEPS 300
-#define DEFAULT_FPS 60
+#define DEFAULT_FPS 30
 #define MIN_FPS 1
 #define MAX_FPS 60
 
@@ -28,8 +24,13 @@
 #define ANSI_STATUS "\033[0;37m"
 #define CELL_ALIVE "\xE2\x96\x88"
 
-static unsigned char cur[LIFE_CELLS];
-static unsigned char next[LIFE_CELLS];
+static int board_w = LIFE_W;
+static int board_h = LIFE_H;
+static size_t board_cells = LIFE_CELLS;
+
+static unsigned char* cur;
+static unsigned char* next;
+static char* render_buf;
 
 static const char HELP[] =
 	"conway - Conway's Game of Life\n\n"
@@ -41,7 +42,7 @@ static const char HELP[] =
 	"  -s <path> - save the final board state to a file\n"
 	"  -p - read the starting board from the in stream\n"
 	"  -h - print this help message\n\n"
-	"the board is 80x24 and wraps around at the edges.\n"
+	"the board fills the terminal and wraps around at the edges.\n"
 	"without -p it starts from a random state.\n";
 
 // a sink so fctprintf can append straight into the render buffer
@@ -130,39 +131,133 @@ static size_t ansi_cursor(char* buf, size_t n, int row, int col) {
 	return n;
 }
 
+static void read_tty_dim(const char* base, const char* leaf, int* out) {
+	char path[160];
+	size_t blen = strlen(base);
+	size_t llen = strlen(leaf);
+
+	if (blen + 1 + llen + 1 > sizeof(path)) {
+		return;
+	}
+
+	memcpy(path, base, blen);
+	path[blen] = '/';
+	memcpy(path + blen + 1, leaf, llen + 1);
+
+	int fd = handle_open(path);
+	if (fd < 0) {
+		return;
+	}
+
+	char buf[16];
+	int n = handle_read(fd, buf, sizeof(buf) - 1);
+	handle_close(fd);
+
+	if (n <= 0) {
+		return;
+	}
+
+	buf[n] = '\0';
+
+	int value = 0;
+	bool seen = false;
+
+	for (int i = 0; i < n; i++) {
+		char c = buf[i];
+
+		if (c >= '0' && c <= '9') {
+			value = value * 10 + (c - '0');
+			seen = true;
+		} else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			break;
+		} else {
+			return;
+		}
+	}
+
+	if (!seen || value <= 0) {
+		return;
+	}
+
+	*out = value;
+}
+
+static void read_tty_size(void) {
+	char tty_path[128];
+	const char* suf = "/tty";
+	size_t slen = 4;
+
+	for (int is_out = 1; is_out >= 0; is_out--) {
+		tty_path[0] = '\0';
+
+		if (spath(0, is_out, tty_path, sizeof(tty_path)) != 0 || tty_path[0] == '\0') {
+			continue;
+		}
+
+		size_t tlen = strlen(tty_path);
+
+		if (tlen < slen || strcmp(tty_path + tlen - slen, suf) != 0) {
+			continue;
+		}
+
+		size_t blen = tlen - slen;
+
+		if (blen >= sizeof(tty_path)) {
+			continue;
+		}
+
+		char base[128];
+		memcpy(base, tty_path, blen);
+		base[blen] = '\0';
+
+		int rows = 0;
+		int cols = 0;
+		read_tty_dim(base, "rows", &rows);
+		read_tty_dim(base, "cols", &cols);
+
+		if (cols > 0) {
+			board_w = cols;
+		}
+
+		if (rows > 1) {
+			board_h = rows - 1;
+		}
+
+		return;
+	}
+}
+
 static void render(long gen, long steps, int alive, int fps) {
-	static char buf[SCREEN_H * (16 + LIFE_W * 3) + 128];
-
 	size_t n = 0;
-	n = ansi_append(buf, n, ANSI_HIDE_CURSOR);
-	n = ansi_append(buf, n, ANSI_ALIVE);
+	n = ansi_append(render_buf, n, ANSI_HIDE_CURSOR);
+	n = ansi_append(render_buf, n, ANSI_ALIVE);
 
-	for (int y = 0; y < LIFE_H; y++) {
-		n = ansi_cursor(buf, n, y, 0);
+	for (int y = 0; y < board_h; y++) {
+		n = ansi_cursor(render_buf, n, y, 0);
 
-		for (int x = 0; x < LIFE_W; x++) {
-			if (cur[y * LIFE_W + x]) {
-				memcpy(buf + n, CELL_ALIVE, sizeof(CELL_ALIVE) - 1);
+		for (int x = 0; x < board_w; x++) {
+			if (cur[y * board_w + x]) {
+				memcpy(render_buf + n, CELL_ALIVE, sizeof(CELL_ALIVE) - 1);
 				n += sizeof(CELL_ALIVE) - 1;
 			} else {
-				buf[n++] = ' ';
+				render_buf[n++] = ' ';
 			}
 		}
 	}
 
-	n = ansi_cursor(buf, n, STATUS_ROW, 0);
-	n = ansi_append(buf, n, ANSI_STATUS);
+	n = ansi_cursor(render_buf, n, board_h, 0);
+	n = ansi_append(render_buf, n, ANSI_STATUS);
 
 	size_t status = n;
-	sink_t s = { buf, n };
+	sink_t s = { render_buf, n };
 	fctprintf(sink_put, &s, "gen %ld/%ld  alive %d  %d fps", gen, steps, alive, fps);
 	n = s.n;
 
-	while (n - status < LIFE_W) {
-		buf[n++] = ' ';
+	while (n - status < (size_t)board_w) {
+		render_buf[n++] = ' ';
 	}
 
-	stream_write(0, buf, n);
+	stream_write(0, render_buf, n);
 }
 
 static void load_start(void) {
@@ -178,7 +273,7 @@ static void load_start(void) {
 		len += (size_t)r;
 	}
 
-	life_parse(data, len, cur);
+	life_parse(data, len, cur, board_w, board_h);
 }
 
 static int init_random(void) {
@@ -187,7 +282,7 @@ static int init_random(void) {
 		return -1;
 	}
 
-	size_t want = LIFE_CELLS;
+	size_t want = board_cells;
 	size_t got = 0;
 
 	while (got < want) {
@@ -202,7 +297,7 @@ static int init_random(void) {
 
 	handle_close(fd);
 
-	for (int i = 0; i < LIFE_CELLS; i++) {
+	for (size_t i = 0; i < board_cells; i++) {
 		cur[i] = (cur[i] % 100) < 30;
 	}
 
@@ -242,10 +337,17 @@ static int save_state(const char* path) {
 		return -1;
 	}
 
-	char text[LIFE_H * (LIFE_W + 1)];
-	life_format(cur, text);
+	size_t text_len = (size_t)board_h * ((size_t)board_w + 1);
+	char* text = malloc(text_len);
+	if (!text) {
+		handle_close(fd);
+		return -1;
+	}
 
-	bool ok = write_all(fd, text, sizeof(text));
+	life_format(cur, text, board_w, board_h);
+
+	bool ok = write_all(fd, text, text_len);
+	free(text);
 
 	handle_close(fd);
 	return ok ? 0 : -1;
@@ -317,16 +419,37 @@ int main(int argc, char** argv) {
 		}
 	}
 
+	read_tty_size();
+
+	board_cells = (size_t)board_w * (size_t)board_h;
+	cur = malloc(board_cells);
+	next = malloc(board_cells);
+	render_buf = malloc(((size_t)board_h + 1) * (16 + (size_t)board_w * 3) + 512);
+
+	if (!cur || !next || !render_buf) {
+		printf("conway: out of memory\n");
+		free(cur);
+		free(next);
+		free(render_buf);
+		return -1;
+	}
+
 	if (use_start) {
 		load_start();
 	} else if (init_random() != 0) {
 		printf("conway: cannot read /dvc/random\n");
+		free(cur);
+		free(next);
+		free(render_buf);
 		return -1;
 	}
 
 	int uptime_fd = handle_open("/dvc/time/uptime");
 	if (uptime_fd < 0) {
 		printf("conway: cannot read /dvc/time/uptime\n");
+		free(cur);
+		free(next);
+		free(render_buf);
 		return -1;
 	}
 
@@ -334,10 +457,13 @@ int main(int argc, char** argv) {
 	if (uptime_read(uptime_fd, &base) != 0) {
 		printf("conway: cannot read /dvc/time/uptime\n");
 		handle_close(uptime_fd);
+		free(cur);
+		free(next);
+		free(render_buf);
 		return -1;
 	}
 
-	int alive = life_count(cur);
+	int alive = life_count(cur, board_w, board_h);
 
 	printf(ANSI_CLEAR);
 	stream_write(0, ANSI_NO_WRAP, sizeof(ANSI_NO_WRAP) - 1);
@@ -350,8 +476,8 @@ int main(int argc, char** argv) {
 			break;
 		}
 
-		alive = life_step(cur, next);
-		memcpy(cur, next, sizeof(cur));
+		alive = life_step(cur, next, board_w, board_h);
+		memcpy(cur, next, board_cells);
 		render(gen, steps, alive, fps);
 	}
 
@@ -364,6 +490,10 @@ int main(int argc, char** argv) {
 	stream_write(0, ANSI_RESTORE, sizeof(ANSI_RESTORE) - 1);
 	printf(ANSI_CLEAR);
 	printf("conway: ran %ld steps, %d cells alive\n", steps, alive);
+
+	free(cur);
+	free(next);
+	free(render_buf);
 
 	return 0;
 }

@@ -22,6 +22,9 @@
 // but its for the sake of it
 editor_global_t EGG;
 
+static int screen_rows = ROWS;
+static int screen_cols = COLS;
+
 char arrow_motion_key(keycode_t keycode) {
 	switch (keycode) {
 		case KEYCODE_UP:
@@ -570,16 +573,67 @@ static size_t ansi_cursor(char* buf, size_t n, int row, int col) {
 	return n;
 }
 
+static void read_tty_dim(const char* base, const char* leaf, int* out) {
+	char path[160];
+	size_t blen = strlen(base);
+	size_t llen = strlen(leaf);
+
+	if (blen + 1 + llen + 1 > sizeof(path)) {
+		return;
+	}
+
+	memcpy(path, base, blen);
+	path[blen] = '/';
+	memcpy(path + blen + 1, leaf, llen + 1);
+
+	int fd = handle_open(path);
+	if (fd < 0) {
+		return;
+	}
+
+	char buf[16];
+	int n = handle_read(fd, buf, sizeof(buf) - 1);
+	handle_close(fd);
+
+	if (n <= 0) {
+		return;
+	}
+
+	buf[n] = '\0';
+
+	int value = 0;
+	bool seen = false;
+
+	for (int i = 0; i < n; i++) {
+		char c = buf[i];
+
+		if (c >= '0' && c <= '9') {
+			value = value * 10 + (c - '0');
+			seen = true;
+		} else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			break;
+		} else {
+			return;
+		}
+	}
+
+	if (!seen || value <= 0) {
+		return;
+	}
+
+	*out = value;
+}
+
 // draw's job is to draw to the screen
 // all it must do is take in the current ui state
 // it shouldnt write anything, just display
 void draw(void) {
-	char buf[(ROWS + 1) * (16 + COLS) + 128];
+	char buf[(screen_rows + 1) * (16 + screen_cols) + 128];
 	size_t n = 0;
 
 	n = ansi_append(buf, n, ANSI_HIDE_CURSOR);
 
-	for (int r = 0; r < ROWS; r++) {
+	for (int r = 0; r < screen_rows; r++) {
 		n = ansi_cursor(buf, n, r, 0);
 
 		int row = EGG.vup_y + r;
@@ -588,12 +642,12 @@ void draw(void) {
 		if (row < EGG.nlines) {
 			line_t* l = &EGG.lines[row];
 
-			for (int i = EGG.vup_x; i < l->len && col < COLS; i++) {
+			for (int i = EGG.vup_x; i < l->len && col < screen_cols; i++) {
 				unsigned char c = (unsigned char)l->string[i];
 
 				if (c == '\t') {
 					int next = (col / 8 + 1) * 8;
-					while (col < next && col < COLS) {
+					while (col < next && col < screen_cols) {
 						buf[n + col++] = ' ';
 					}
 				} else {
@@ -602,11 +656,11 @@ void draw(void) {
 			}
 		}
 
-		memset(buf + n + col, ' ', COLS - col);
-		n += COLS;
+		memset(buf + n + col, ' ', screen_cols - col);
+		n += screen_cols;
 	}
 
-	n = ansi_cursor(buf, n, ROWS, 0);
+	n = ansi_cursor(buf, n, screen_rows, 0);
 	n = ansi_append(buf, n, ANSI_STATUS);
 
 	const char* mode_str;
@@ -623,7 +677,7 @@ void draw(void) {
 	}
 
 	int mode_len = (int)strlen(mode_str);
-	int mode_col = COLS - mode_len;
+	int mode_col = screen_cols - mode_len;
 
 	if (mode_col < 0) {
 		mode_col = 0;
@@ -698,10 +752,10 @@ void draw(void) {
 		n = ansi_append(buf, n, ANSI_STATUS);
 	}
 
-	memset(buf + n, ' ', COLS - slen);
-	n += COLS - slen;
+	memset(buf + n, ' ', screen_cols - slen);
+	n += screen_cols - slen;
 
-	n = ansi_cursor(buf, n, ROWS, mode_col);
+	n = ansi_cursor(buf, n, screen_rows, mode_col);
 
 	for (const char* p = mode_str; *p != '\0'; p++) {
 		buf[n++] = *p;
@@ -714,13 +768,13 @@ void draw(void) {
 
 	if (EGG.mode == EM_COMMAND) {
 		ccx = 1 + EGG.cmstate.command.len;
-		ccy = ROWS;
+		ccy = screen_rows;
 	} else {
 		ccx = line_width(&EGG.lines[EGG.cur_y], EGG.vup_x, EGG.cur_x);
 	}
 
-	if (ccx >= COLS) {
-		ccx = COLS - 1;
+	if (ccx >= screen_cols) {
+		ccx = screen_cols - 1;
 	}
 
 	n = ansi_cursor(buf, n, ccy, ccx);
@@ -790,14 +844,36 @@ int main(int argc, char** argv) {
 		size_t slen = 4;
 		
 		if (tlen >= slen && strcmp(tty_path + tlen - slen, suf) == 0) {
+			char base[128];
+			size_t blen = tlen - slen;
+
+			if (blen >= sizeof(base)) {
+				blen = sizeof(base) - 1;
+			}
+
+			memcpy(base, tty_path, blen);
+			base[blen] = '\0';
+
+			int rows = 0;
+			int cols = 0;
+			read_tty_dim(base, "rows", &rows);
+			read_tty_dim(base, "cols", &cols);
+
+			if (rows > 1) {
+				screen_rows = rows - 1;
+			}
+
+			if (cols > 0) {
+				screen_cols = cols;
+			}
+
 			char mode_path[144];
-			mode_path[0] = '\0';
-			
-			memcpy(mode_path, tty_path, tlen - slen);
-			mode_path[tlen - slen] = '\0';
-			
-			strcat(mode_path, "/mode");
-			mode_fd = handle_open(mode_path);
+
+			if (blen + sizeof("/mode") <= sizeof(mode_path)) {
+				memcpy(mode_path, base, blen);
+				memcpy(mode_path + blen, "/mode", sizeof("/mode"));
+				mode_fd = handle_open(mode_path);
+			}
 			
 			if (mode_fd >= 0) {
 				if (handle_write(mode_fd, "raw", 3) == 3) {
@@ -876,16 +952,16 @@ int main(int argc, char** argv) {
 			EGG.vup_y = EGG.cur_y;
 		}
 
-		if (EGG.cur_y >= EGG.vup_y + ROWS) {
-			EGG.vup_y = EGG.cur_y - ROWS + 1;
+		if (EGG.cur_y >= EGG.vup_y + screen_rows) {
+			EGG.vup_y = EGG.cur_y - screen_rows + 1;
 		}
 
 		if (EGG.cur_x < EGG.vup_x) {
 			EGG.vup_x = EGG.cur_x;
 		}
 
-		if (EGG.cur_x >= EGG.vup_x + COLS) {
-			EGG.vup_x = EGG.cur_x - COLS + 1;
+		if (EGG.cur_x >= EGG.vup_x + screen_cols) {
+			EGG.vup_x = EGG.cur_x - screen_cols + 1;
 		}
 	}
 

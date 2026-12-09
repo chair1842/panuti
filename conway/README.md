@@ -33,8 +33,8 @@ in startingpos.txt > conway -p
 
 ## Board format
 
-The board is 80x24 and wraps around at the edges. A starting position is a
-plain text grid, one character per cell and one line per row. `#`, `*`, `O`,
-`o`, `X`, `x` and `1` are live cells, anything else is dead. Rows or columns
-past the board size are ignored, and missing cells are dead. `-s` writes the
-final board out in the same format.
+The board fills the terminal (one status line is reserved) and wraps around at the edges.  
+A starting position is a plain text grid, one character per cell and one line per row. 
+`#`, `*`, `O`, `o`, `X`, `x` and `1` are live cells, anything else is dead.  
+Rows or columns past the board size are ignored, and missing cells are dead.  
+`-s` writes the final board out in the same format.
