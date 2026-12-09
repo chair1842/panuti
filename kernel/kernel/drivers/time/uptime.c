@@ -31,6 +31,20 @@ static void uptime_putchar(char c, void* extra) {
 	s->n++;
 }
 
+static void uptime_snapshot(uptime_handle_t* h) {
+	uint64_t centis = timer_get_ticks();
+
+	struct uptime_sink sink = { h->text, 0 };
+	fctprintf(uptime_putchar, &sink, "%llu\n", (unsigned long long)centis);
+
+	h->len = (size_t)sink.n;
+	if (h->len >= sizeof(h->text)) {
+		h->len = sizeof(h->text) - 1;
+	}
+
+	h->pos = 0;
+}
+
 static int uptime_open(void* impl, void** out_impl) {
 	(void)impl;
 
@@ -39,16 +53,18 @@ static int uptime_open(void* impl, void** out_impl) {
 		return PANUTIERRNO_PLAINERR;
 	}
 
-	// the PIT runs at 100 Hz, so one tick is 10 ms (a centisecond)
-	uint64_t centis = timer_get_ticks();
-
-	struct uptime_sink sink = { h->text, 0 };
-	fctprintf(uptime_putchar, &sink, "%llu\n", (unsigned long long)centis);
-
-	h->len = (size_t)sink.n;
-	h->pos = 0;
+	uptime_snapshot(h);
 
 	*out_impl = h;
+	return 0;
+}
+
+static int uptime_seek(void* impl, int whence, int64_t offset) {
+	if (whence != 0 || offset != 0) {
+		return PANUTIERRNO_INVALIDARG;
+	}
+
+	uptime_snapshot((uptime_handle_t*)impl);
 	return 0;
 }
 
@@ -81,6 +97,7 @@ static const handle_ops_t uptime_ops = {
 	.activate = op_not_supported_act,
 	.ready = op_not_supported_rdy,
 	.close = uptime_close,
+	.seek = uptime_seek,
 };
 
 void timedev_uptime_register() {
