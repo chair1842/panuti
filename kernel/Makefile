@@ -151,7 +151,8 @@ kernel/syscall/handlers/spath.o \
 kernel/fbcon/font.o \
 kernel/fbcon/ssfnw.o \
 kernel/fbcon/fbcon.o \
-kernel/fbcon/dvc.o
+kernel/fbcon/dvc.o \
+kernel/log/kpanic_fb.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

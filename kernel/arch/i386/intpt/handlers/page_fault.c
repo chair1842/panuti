@@ -39,12 +39,12 @@ void page_fault_handler(registers_t* regs) {
 	}
 	
 	if (!user) {
-		kpanic("page fault in kernel mode at 0x%08x (eip=0x%08x)\n", cr2, regs->eip);
+		kpanic_frame(regs, "page fault in kernel mode at 0x%08x (eip=0x%08x)\n", cr2, regs->eip);
 	}
 
 	task_t* current = sched_current();
 	if (!current) {
-		kpanic("page fault at 0x%08x with no current task\n", cr2);
+		kpanic_frame(regs, "page fault at 0x%08x with no current task\n", cr2);
 	}
 
 	klog(KLOG_WARN, "  task %d: esp=0x%08x useresp=0x%08x ebp=0x%08x, killing it\n",
