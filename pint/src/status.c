@@ -2,30 +2,18 @@
 
 #include "status.h"
 
-#include <stdint.h>
 #include "runners.h"
 
-#define COLOR_BLACK 0
-#define COLOR_GREEN 2
-#define COLOR_RED 4
-#define COLOR_LIGHT_BROWN 14
-#define COLOR_LIGHT_GREY 7
-
-static void set_attr(uint8_t attr) {
-	pint_printf("\033A%c", (char)attr);
-}
-
-static void reset_attr(void) {
-	pint_printf("\033R");
-}
+#define ANSI_RESET "\033[0m"
+#define ANSI_GREEN "\033[32m"
+#define ANSI_RED "\033[31m"
+#define ANSI_BANNER "\033[30;47m"
+#define ANSI_CLEAR "\033[0m\033[2J\033[H"
 
 static void status_step(const char* name, bool ok) {
-	uint8_t good = (uint8_t)COLOR_GREEN;
-	uint8_t bad = (uint8_t)COLOR_RED;
-
-	set_attr(ok ? good : bad);
+	pint_printf(ok ? ANSI_GREEN : ANSI_RED);
 	pint_printf("[ %s ]", ok ? "DONE" : "FAIL");
-	reset_attr();
+	pint_printf(ANSI_RESET);
 	pint_printf(" %s\n", name ? name : "");
 }
 
@@ -46,11 +34,9 @@ void pint_shutdown_target(const char* name, bool ok) {
 }
 
 void pint_banner(void) {
-	set_attr((uint8_t)(COLOR_BLACK | (COLOR_LIGHT_GREY << 4)));
-	pint_printf("\nwelcome to panuti\n\n");
-	reset_attr();
+	pint_printf(ANSI_BANNER "\nwelcome to panuti\n\n" ANSI_RESET);
 }
 
 void pint_clear(void) {
-	pint_printf("\f");
+	pint_printf(ANSI_CLEAR);
 }

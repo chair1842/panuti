@@ -20,14 +20,13 @@
 #define MIN_FPS 1
 #define MAX_FPS 60
 
-#define ESC 0x1B
-
-#define ATTR_ALIVE 0x0A // light green on black
-#define ATTR_STATUS 0x07 // light grey on black
-
-static const char ESC_HIDE_CURSOR[] = { ESC, 'V', 0 };
-static const char ESC_NO_WRAP[] = { ESC, 'W', 0 };
-static const char ESC_RESET[] = { ESC, 'R' };
+#define ANSI_CLEAR "\033[0m\033[2J\033[H"
+#define ANSI_HIDE_CURSOR "\033[?25l"
+#define ANSI_NO_WRAP "\033[?7l"
+#define ANSI_RESTORE "\033[0m\033[?7h\033[?25h"
+#define ANSI_ALIVE "\033[0;92m"
+#define ANSI_STATUS "\033[0;37m"
+#define CELL_ALIVE "\xE2\x96\x88"
 
 static unsigned char cur[LIFE_CELLS];
 static unsigned char next[LIFE_CELLS];
@@ -96,36 +95,63 @@ static int frame_wait(int uptime_fd, int fps, long* base, long* acc) {
 	return 0;
 }
 
+static size_t ansi_append(char* buf, size_t n, const char* text) {
+	while (*text) {
+		buf[n++] = *text++;
+	}
+
+	return n;
+}
+
+static size_t ansi_uint(char* buf, size_t n, unsigned int value) {
+	char digits[16];
+	size_t len = 0;
+
+	do {
+		digits[len++] = (char)('0' + (value % 10));
+		value /= 10;
+	} while (value != 0 && len < sizeof(digits));
+
+	while (len > 0) {
+		buf[n++] = digits[--len];
+	}
+
+	return n;
+}
+
+static size_t ansi_cursor(char* buf, size_t n, int row, int col) {
+	buf[n++] = '\033';
+	buf[n++] = '[';
+	n = ansi_uint(buf, n, (unsigned int)(row + 1));
+	buf[n++] = ';';
+	n = ansi_uint(buf, n, (unsigned int)(col + 1));
+	buf[n++] = 'H';
+
+	return n;
+}
+
 static void render(long gen, long steps, int alive, int fps) {
-	static char buf[SCREEN_H * (4 + LIFE_W) + 4 + 3 + LIFE_W + 4];
+	static char buf[SCREEN_H * (16 + LIFE_W * 3) + 128];
 
 	size_t n = 0;
-	memcpy(buf + n, ESC_HIDE_CURSOR, sizeof(ESC_HIDE_CURSOR));
-	n += sizeof(ESC_HIDE_CURSOR);
-
-	buf[n++] = ESC;
-	buf[n++] = 'A';
-	buf[n++] = ATTR_ALIVE;
+	n = ansi_append(buf, n, ANSI_HIDE_CURSOR);
+	n = ansi_append(buf, n, ANSI_ALIVE);
 
 	for (int y = 0; y < LIFE_H; y++) {
-		buf[n++] = ESC;
-		buf[n++] = 'M';
-		buf[n++] = 0;
-		buf[n++] = (char)y;
+		n = ansi_cursor(buf, n, y, 0);
 
 		for (int x = 0; x < LIFE_W; x++) {
-			buf[n++] = cur[y * LIFE_W + x] ? (char)0xDB : ' ';
+			if (cur[y * LIFE_W + x]) {
+				memcpy(buf + n, CELL_ALIVE, sizeof(CELL_ALIVE) - 1);
+				n += sizeof(CELL_ALIVE) - 1;
+			} else {
+				buf[n++] = ' ';
+			}
 		}
 	}
 
-	buf[n++] = ESC;
-	buf[n++] = 'M';
-	buf[n++] = 0;
-	buf[n++] = STATUS_ROW;
-
-	buf[n++] = ESC;
-	buf[n++] = 'A';
-	buf[n++] = ATTR_STATUS;
+	n = ansi_cursor(buf, n, STATUS_ROW, 0);
+	n = ansi_append(buf, n, ANSI_STATUS);
 
 	size_t status = n;
 	sink_t s = { buf, n };
@@ -313,8 +339,8 @@ int main(int argc, char** argv) {
 
 	int alive = life_count(cur);
 
-	printf("\f");
-	stream_write(0, ESC_NO_WRAP, sizeof(ESC_NO_WRAP));
+	printf(ANSI_CLEAR);
+	stream_write(0, ANSI_NO_WRAP, sizeof(ANSI_NO_WRAP) - 1);
 
 	long acc = 0;
 	render(0, steps, alive, fps);
@@ -335,8 +361,8 @@ int main(int argc, char** argv) {
 		printf("conway: could not save to '%s'\n", save_path);
 	}
 
-	stream_write(0, ESC_RESET, sizeof(ESC_RESET));
-	printf("\f");
+	stream_write(0, ANSI_RESTORE, sizeof(ANSI_RESTORE) - 1);
+	printf(ANSI_CLEAR);
 	printf("conway: ran %ld steps, %d cells alive\n", steps, alive);
 
 	return 0;

@@ -190,7 +190,7 @@ static int run_script(const char* path) {
 }
 
 int main(int argc, char** argv) {
-	printf("\f");
+	printf("\033[0m\033[2J\033[H");
 	if (argc > 1) {
 		if (strcmp(argv[1], "-v") == 0) {
 			printf("pur 0.2 - the panuti shell\n");
@@ -288,7 +288,6 @@ int main(int argc, char** argv) {
 
 		run_line(line, NULL);
 
-		putchar(0x1B);
-		putchar('R');
+		printf("\033[0m");
 	}
 }

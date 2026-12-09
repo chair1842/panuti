@@ -6,6 +6,15 @@
 
 #define LINE_LEN_MAX (INT_MAX - 8)
 
+#define ANSI_CLEAR "\033[0m\033[2J\033[H"
+#define ANSI_HIDE_CURSOR "\033[?25l"
+#define ANSI_SHOW_CURSOR "\033[?25h"
+#define ANSI_NO_WRAP "\033[?7l"
+#define ANSI_RESTORE "\033[0m\033[?7h\033[?25h"
+#define ANSI_STATUS "\033[0;30;47m"
+#define ANSI_ERROR "\033[0;97;41m"
+#define ANSI_DEFAULT "\033[0;37m"
+
 // why is this called egg?
 // i was gonna call it eg for editor global.
 // but then the brilliant joke of EGG arrived.
@@ -526,22 +535,52 @@ static int line_width(const line_t* l, int start, int x) {
 	return col;
 }
 
+static size_t ansi_append(char* buf, size_t n, const char* text) {
+	while (*text) {
+		buf[n++] = *text++;
+	}
+
+	return n;
+}
+
+static size_t ansi_uint(char* buf, size_t n, unsigned int value) {
+	char digits[16];
+	size_t len = 0;
+
+	do {
+		digits[len++] = (char)('0' + (value % 10));
+		value /= 10;
+	} while (value != 0 && len < sizeof(digits));
+
+	while (len > 0) {
+		buf[n++] = digits[--len];
+	}
+
+	return n;
+}
+
+static size_t ansi_cursor(char* buf, size_t n, int row, int col) {
+	buf[n++] = '\033';
+	buf[n++] = '[';
+	n = ansi_uint(buf, n, (unsigned int)(row + 1));
+	buf[n++] = ';';
+	n = ansi_uint(buf, n, (unsigned int)(col + 1));
+	buf[n++] = 'H';
+
+	return n;
+}
+
 // draw's job is to draw to the screen
 // all it must do is take in the current ui state
 // it shouldnt write anything, just display
 void draw(void) {
-	char buf[(ROWS + 1) * (4 + COLS) + 64];
+	char buf[(ROWS + 1) * (16 + COLS) + 128];
 	size_t n = 0;
 
-	buf[n++] = 0x1B;
-	buf[n++] = 'V';
-	buf[n++] = 0;
+	n = ansi_append(buf, n, ANSI_HIDE_CURSOR);
 
 	for (int r = 0; r < ROWS; r++) {
-		buf[n++] = 0x1B;
-		buf[n++] = 'M';
-		buf[n++] = 0;
-		buf[n++] = (char)r;
+		n = ansi_cursor(buf, n, r, 0);
 
 		int row = EGG.vup_y + r;
 		int col = 0;
@@ -567,14 +606,8 @@ void draw(void) {
 		n += COLS;
 	}
 
-	buf[n++] = 0x1B;
-	buf[n++] = 'M';
-	buf[n++] = 0;
-	buf[n++] = (char)ROWS;
-
-	buf[n++] = 0x1B;
-	buf[n++] = 'A';
-	buf[n++] = 0x70;
+	n = ansi_cursor(buf, n, ROWS, 0);
+	n = ansi_append(buf, n, ANSI_STATUS);
 
 	const char* mode_str;
 	switch (EGG.mode) {
@@ -604,9 +637,7 @@ void draw(void) {
 	bool err = EGG.mode != EM_COMMAND && EGG.show_errmsg;
 
 	if (err) {
-		buf[n++] = 0x1B;
-		buf[n++] = 'A';
-		buf[n++] = 0x4F;
+		n = ansi_append(buf, n, ANSI_ERROR);
 	}
 
 	int slen = 0;
@@ -664,26 +695,19 @@ void draw(void) {
 	}
 
 	if (err) {
-		buf[n++] = 0x1B;
-		buf[n++] = 'A';
-		buf[n++] = 0x70;
+		n = ansi_append(buf, n, ANSI_STATUS);
 	}
 
 	memset(buf + n, ' ', COLS - slen);
 	n += COLS - slen;
 
-	buf[n++] = 0x1B;
-	buf[n++] = 'M';
-	buf[n++] = (char)mode_col;
-	buf[n++] = (char)ROWS;
+	n = ansi_cursor(buf, n, ROWS, mode_col);
 
 	for (const char* p = mode_str; *p != '\0'; p++) {
 		buf[n++] = *p;
 	}
 
-	buf[n++] = 0x1B;
-	buf[n++] = 'A';
-	buf[n++] = 0x07;
+	n = ansi_append(buf, n, ANSI_DEFAULT);
 
 	int ccx;
 	int ccy = EGG.cur_y - EGG.vup_y;
@@ -699,14 +723,8 @@ void draw(void) {
 		ccx = COLS - 1;
 	}
 
-	buf[n++] = 0x1B;
-	buf[n++] = 'M';
-	buf[n++] = (char)ccx;
-	buf[n++] = (char)ccy;
-
-	buf[n++] = 0x1B;
-	buf[n++] = 'V';
-	buf[n++] = 1;
+	n = ansi_cursor(buf, n, ccy, ccx);
+	n = ansi_append(buf, n, ANSI_SHOW_CURSOR);
 
 	stream_write(0, buf, n);
 }
@@ -799,8 +817,8 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	printf("\f");
-	stream_write(0, (char[]){ 0x1B, 'W', 0 }, 3);
+	printf(ANSI_CLEAR);
+	stream_write(0, ANSI_NO_WRAP, sizeof(ANSI_NO_WRAP) - 1);
 
 	// main loop
 	while (1) {
@@ -871,8 +889,8 @@ int main(int argc, char** argv) {
 		}
 	}
 
-	stream_write(0, (char[]){ 0x1B, 'R' }, 2);
-	printf("\f");
+	stream_write(0, ANSI_RESTORE, sizeof(ANSI_RESTORE) - 1);
+	printf(ANSI_CLEAR);
 	
 	if (mode_fd >= 0) {
 		if (mode_switched) {

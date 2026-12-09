@@ -229,7 +229,7 @@ fails; the result depends on the type:
 |---|---|
 | user-activatable point (`MKPOINT`, `/dvc/pardetr`) | `0`, and the point fires |
 | kernel-only point (`/sys/pid/<pid>/exit`, `/dvc/acpi/powerbtn`) | `PANUTIERRNO_UNSUPPORTEDOP` |
-| `/dvc/console`, `/dvc/kbd/line`, and other ordinary devices | `PANUTIERRNO_UNSUPPORTEDOP` |
+| `/dvc/fbcon/console`, `/dvc/kbd/line`, and other ordinary devices | `PANUTIERRNO_UNSUPPORTEDOP` |
 | pipe, directory, mounted-FS file, block device | `-1` (raw, not an errno code) |
 
 **Errors:**
@@ -612,7 +612,7 @@ to observe the return value.
 **Errors:** (reachable only via a direct `panuti_syscall` call)
 - `PANUTIERRNO_INVALIDADDR` -- `out` is not a valid userspace pointer
 
-**Note:** On success, `out[0]` receives the number of input streams and `out[1]` the number of output streams. At task creation the kernel attempts to bind output stream 0 to the console device (`/dvc/console`) and input stream 0 to the keyboard line discipline (`/dvc/kbd/line`); a slot is only registered if the device is available.
+**Note:** On success, `out[0]` receives the number of input streams and `out[1]` the number of output streams. At task creation the kernel attempts to bind output stream 0 to the console device (`/dvc/fbcon/console`) and input stream 0 to the keyboard line discipline (`/dvc/kbd/line`); a slot is only registered if the device is available.
 
 ---
 

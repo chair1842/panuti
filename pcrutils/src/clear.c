@@ -7,7 +7,7 @@
 
 static const char HELP[] =
 	"clear - a pcrutils utility\n\n"
-	"clear writes a form feed to the console, clearing the screen\n\n"
+	"clear sends the ANSI clear-screen sequence to the console\n\n"
 	"args (only the first argument is considered):\n"
 	"  -h - prints this help message\n";
 
@@ -22,8 +22,8 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	char ff = '\f';
-	int r = handle_write(fd, &ff, 1);
+	static const char clear[] = "\033[0m\033[2J\033[H";
+	int r = handle_write(fd, clear, sizeof(clear) - 1);
 	handle_close(fd);
 
 	if (r <= 0) {

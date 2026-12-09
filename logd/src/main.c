@@ -14,8 +14,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define COLOR_RED 4
-#define COLOR_LIGHT_BROWN 14
+#define ANSI_RED "\033[31m"
+#define ANSI_YELLOW "\033[93m"
+#define ANSI_RESET "\033[0m"
 
 #define CONSOLE_PATH "/tty/0/tty"
 #define WAIT_CS 1000
@@ -62,25 +63,22 @@ static void console_text(int fd, const char* text) {
 	}
 }
 
-static void console_set_color(int fd, uint8_t attr) {
-	console_putc('\033', &fd);
-	console_putc('A', &fd);
-	console_putc((char)attr, &fd);
+static void console_set_color(int fd, const char* ansi) {
+	console_text(fd, ansi);
 }
 
 static void console_reset(int fd) {
-	console_putc('\033', &fd);
-	console_putc('R', &fd);
+	console_text(fd, ANSI_RESET);
 }
 
 static bool console_level_start(int fd, char level) {
 	if (level == 'W') {
-		console_set_color(fd, (uint8_t)COLOR_LIGHT_BROWN);
+		console_set_color(fd, ANSI_YELLOW);
 		return true;
 	}
 
 	if (level == 'E') {
-		console_set_color(fd, (uint8_t)COLOR_RED);
+		console_set_color(fd, ANSI_RED);
 		return true;
 	}
 
