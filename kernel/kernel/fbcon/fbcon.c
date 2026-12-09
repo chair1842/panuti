@@ -75,28 +75,50 @@ static int yoff_px(void) {
 	return fbcon_font_getmetrics().yoff;
 }
 
+static int dirty_x0;
+static int dirty_x1;
 static int dirty_y0;
 static int dirty_y1;
+
 static uint8_t fbcon_batching;
 
-static void fbcon_mark_dirty(int y, int h) {
+static void fbcon_mark_dirty(int x, int y, int w, int h) {
+	if (x < 0) {
+		w += x;
+		x = 0;
+	}
+
 	if (y < 0) {
 		h += y;
 		y = 0;
+	}
+
+	if (x + w > (int)kernel_fb.width) {
+		w = (int)kernel_fb.width - x;
 	}
 
 	if (y + h > (int)kernel_fb.height) {
 		h = (int)kernel_fb.height - y;
 	}
 
-	if (h <= 0) {
+	if (w <= 0 || h <= 0) {
 		return;
 	}
 
-	if (dirty_y1 <= dirty_y0) {
+	if (dirty_x1 <= dirty_x0 || dirty_y1 <= dirty_y0) {
+		dirty_x0 = x;
+		dirty_x1 = x + w;
 		dirty_y0 = y;
 		dirty_y1 = y + h;
 		return;
+	}
+
+	if (x < dirty_x0) {
+		dirty_x0 = x;
+	}
+
+	if (x + w > dirty_x1) {
+		dirty_x1 = x + w;
 	}
 
 	if (y < dirty_y0) {
@@ -108,8 +130,13 @@ static void fbcon_mark_dirty(int y, int h) {
 	}
 }
 
-static void fbcon_mark_row(int row) {
-	fbcon_mark_dirty(yoff_px() + row * cell_h_px(), cell_h_px());
+static void fbcon_mark_cell(int col, int row) {
+	fbcon_mark_dirty(
+		xoff_px() + col * cell_w_px(),
+		yoff_px() + row * cell_h_px(),
+		cell_w_px(),
+		cell_h_px()
+	);
 }
 
 static void fbcon_commit(void) {
@@ -173,7 +200,7 @@ static void fbcon_draw_cell(int col, int row, uint32_t cp) {
 		*cell = key;
 	}
 
-	fbcon_mark_row(row);
+	fbcon_mark_cell(col, row);
 }
 
 static void fbcon_fill_cell(int col, int row) {
@@ -231,7 +258,7 @@ static void fbcon_cursor_draw(void) {
 	}
 
 	fbcon_font_putchar(fbcon_cursor_col, fbcon_cursor_row, cp, glyph, fbcon_fg);
-	fbcon_mark_row(fbcon_cursor_row);
+	fbcon_mark_cell(fbcon_cursor_col, fbcon_cursor_row);
 	fbcon_cursor_drawn = 1;
 }
 
@@ -266,7 +293,7 @@ static void fbcon_cursor_erase(void) {
 			}
 		}
 		
-		fbcon_mark_row(fbcon_cursor_row);
+		fbcon_mark_cell(fbcon_cursor_col, fbcon_cursor_row);
 	}
 	
 	fbcon_cursor_drawn = 0;
@@ -320,7 +347,7 @@ static void fbcon_scroll(void) {
 		fbcon_shadow_blank_row(fbcon_rows - 1);
 	}
 
-	fbcon_mark_dirty(yo, text_h);
+	fbcon_mark_dirty(xo, yo, text_w, text_h);
 	fbcon_row = fbcon_rows - 1;
 }
 
@@ -343,7 +370,7 @@ static void fbcon_clear(void) {
 		}
 	}
 	
-	fbcon_mark_dirty(0, (int)kernel_fb.height);
+	fbcon_mark_dirty(0, 0, (int)kernel_fb.width, (int)kernel_fb.height);
 	fbcon_cursor_sync();
 }
 
@@ -977,10 +1004,12 @@ void fbcon_flip(void) {
 		return;
 	}
 
-	if (dirty_y1 > dirty_y0) {
-		fb_flip_rows((uint32_t)dirty_y0, (uint32_t)dirty_y1);
+	if (dirty_x1 > dirty_x0 && dirty_y1 > dirty_y0) {
+		fb_flip_rect((uint32_t)dirty_x0, (uint32_t)dirty_y0, (uint32_t)dirty_x1, (uint32_t)dirty_y1);
 	}
 
+	dirty_x0 = 0;
+	dirty_x1 = 0;
 	dirty_y0 = 0;
 	dirty_y1 = 0;
 }
@@ -992,6 +1021,9 @@ void fbcon_release(void) {
 
 	fbcon_clear();
 	fb_flip();
+	
+	dirty_x0 = 0;
+	dirty_x1 = 0;
 	dirty_y0 = 0;
 	dirty_y1 = 0;
 }

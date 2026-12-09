@@ -182,3 +182,33 @@ void fb_flip_rows(uint32_t y0, uint32_t y1) {
 	size_t off = (size_t)y0 * kernel_fb.pitch;
 	fb_copy(kernel_fb.front + off, kernel_fb.back + off, (size_t)(y1 - y0) * kernel_fb.pitch);
 }
+
+void fb_flip_rect(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+	if (!kernel_fb.back || !kernel_fb.front || kernel_fb.size == 0) {
+		return;
+	}
+
+	if (x1 > kernel_fb.width) {
+		x1 = kernel_fb.width;
+	}
+
+	if (y1 > kernel_fb.height) {
+		y1 = kernel_fb.height;
+	}
+
+	if (x0 >= x1 || y0 >= y1) {
+		return;
+	}
+
+	if (x0 == 0 && x1 == kernel_fb.width && kernel_fb.pitch == kernel_fb.width * 4) {
+		size_t off = (size_t)y0 * kernel_fb.pitch;
+		fb_copy(kernel_fb.front + off, kernel_fb.back + off, (size_t)(y1 - y0) * kernel_fb.pitch);
+		return;
+	}
+
+	size_t row_bytes = (size_t)(x1 - x0) * 4;
+	for (uint32_t y = y0; y < y1; y++) {
+		size_t off = (size_t)y * kernel_fb.pitch + (size_t)x0 * 4;
+		fb_copy(kernel_fb.front + off, kernel_fb.back + off, row_bytes);
+	}
+}

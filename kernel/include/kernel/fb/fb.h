@@ -40,6 +40,7 @@ void fb_init(const void* mbi);
 int fb_init_buffer(void);
 void fb_flip(void);
 void fb_flip_rows(uint32_t y0, uint32_t y1);
+void fb_flip_rect(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
 
 // uhhh fuck it let's make merry, ill move this to libc memcpy later
 static inline void fb_copy(void* dst, const void* src, size_t n) {
