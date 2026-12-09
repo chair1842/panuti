@@ -472,7 +472,6 @@ static int fb_begin(void) {
 static void render_fb(void) {
 	uint32_t alive = fb_pack(PX_ALIVE);
 
-	int fill = cell_px > 2 ? cell_px - 1 : cell_px;
 	uint32_t* line = (uint32_t*)fb_band;
 
 	for (int by = 0; by < board_h; by++) {
@@ -485,11 +484,11 @@ static void render_fb(void) {
 
 		for (int x = 0; x < board_w; x++) {
 			for (int px = 0; px < cell_px; px++) {
-				line[x * cell_px + px] = (row[x] && px < fill) ? alive : 0;
+				line[x * cell_px + px] = row[x] ? alive : 0;
 			}
 		}
 
-		for (int r = 1; r < fill; r++) {
+		for (int r = 1; r < cell_px; r++) {
 			memcpy(fb_band + (size_t)r * (size_t)fb_pitch, fb_band, (size_t)fb_pitch);
 		}
 
