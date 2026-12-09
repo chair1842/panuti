@@ -37,7 +37,8 @@ void kpanic_impl(const kpanic_regs_t* regs, const char *file, int line, const ch
 
 	if (kpanic_fb_begin(PANIC_FG, PANIC_BG) == 0) {
 		kpanic_fb_color(PANIC_TITLE, PANIC_BG);
-		kpanic_fb_printf("KERNEL PANIC - SYSTEM HALTED\n");
+		kpanic_fb_printf("AWW SHUCKS :P\n");
+		kpanic_fb_printf("THE PANUTI KERNEL PANICKED\n");
 		kpanic_fb_printf("RESTART YOUR SYSTEM\n\n");
 
 		kpanic_fb_color(PANIC_WHERE, PANIC_BG);

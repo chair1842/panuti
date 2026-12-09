@@ -161,7 +161,7 @@ int kpanic_fb_begin(uint32_t fg, uint32_t bg) {
 		return -1;
 	}
 
-	scale = (kernel_fb.width >= 800 && kernel_fb.height >= 600) ? 2;
+	scale = (kernel_fb.width >= 800 && kernel_fb.height >= 600) ? 2 : 1;
 	pad = FONT_W * scale;
 
 	if (kernel_fb.width <= pad * 2 || kernel_fb.height <= pad * 2) {
