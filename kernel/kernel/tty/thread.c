@@ -5,6 +5,7 @@
 #include <kernel/sched/sched.h>
 #include <kernel/sched/task.h>
 #include <kernel/sched/wait.h>
+#include <string.h>
 
 #include "tty_internal.h"
 
@@ -97,6 +98,11 @@ int tty_start_thread(tty_t* tty) {
 		tty->thread_done = true;
 		return -1;
 	}
+
+	char name[TASK_NAME_MAX] = "tty";
+	size_t n = tty_number_text(tty->tty_no, name + 3, sizeof(name) - 4);
+	name[3 + n] = '\0';
+	task_set_name(tty->thread, name);
 
 	return 0;
 }
