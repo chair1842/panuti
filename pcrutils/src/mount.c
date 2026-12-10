@@ -25,11 +25,11 @@ static const char HELP[] =
 	"usage:\n"
 	"  mount <mountpoint> <fstype> <blkdev>\n\n"
 	"fstype is one of: isofs, ext2\n\n"
-	"blkdev is a registry path such as /dvc/cdrom/0 or /dvc/pata/0p1\n\n"
+	"blkdev is a registry path such as /dvc/cdrom/0 or /dvc/ide/0p1\n\n"
 	"args:\n"
 	"  -h - prints this help message\n\n"
 	"examples:\n"
-	"  mount /mnt ext2 /dvc/pata/0p1\n"
+	"  mount /mnt ext2 /dvc/ide/0p1\n"
 	"  mount /mnt isofs /dvc/cdrom/0\n";
 
 int main(int argc, char** argv) {

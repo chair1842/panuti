@@ -806,7 +806,7 @@ For **native (registry) directories** the reported type is the entry's inode
 type verbatim, so a switch on it must handle `INODE_DIR`, `INODE_FILE`,
 `INODE_BLOCK`, *and* `INODE_DVC` -- listing `/dvc`, for example, yields
 `INODE_DVC` for character devices (console, kbd, null, zero, random, uptime)
-and `INODE_BLOCK` for block devices (`/dvc/ram`, `/dvc/pata`, `/dvc/cdrom`).
+and `INODE_BLOCK` for block devices (`/dvc/ram`, `/dvc/ide`, `/dvc/cdrom`).
 `INODE_NONE` and `INODE_PIPE` are not reachable here: pipes exist only as handle
 slots and are never registered as directory entries. Entries sourced from
 **IsoFS** are always `INODE_DIR` or `INODE_FILE`.

@@ -33,14 +33,14 @@ to format the disk to ext2, use this command in the guest os (panuti)
 
 
 ```
-ffs-ext2 /dvc/pata/0
+ffs-ext2 /dvc/ide/0
 ```
 
 and then after formatting, you can mount.
 
 ```
 mkdir /mnt
-mount /mnt ext2 /dvc/pata/0
+mount /mnt ext2 /dvc/ide/0
 ```
 
 ## Disk environment

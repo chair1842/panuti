@@ -7,8 +7,8 @@
 int ide_init(void);
 
 // scan every probed drive slot for plain ata disks, register each one as
-// /dvc/pata/N and publish its mbr partitions as /dvc/pata/NpM. call once, after
-// ide_init() has probed the buses and after /dvc/pata exists
+// /dvc/ide/N and publish its mbr partitions as /dvc/ide/NpM. call once, after
+// ide_init() has probed the buses and after /dvc/ide exists
 void ata_init(void);
 
 #endif

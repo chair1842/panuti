@@ -41,7 +41,7 @@ void kernel_main(void) {
 	}
 	
 	registry_mkdir("/dvc");
-	registry_mkdir("/dvc/pata");
+	registry_mkdir("/dvc/ide");
 	registry_mkdir("/dvc/cdrom");
 	registry_mkdir("/dvc/time");
 	

@@ -110,7 +110,7 @@ static const char HELP[] =
 	"usage:\n"
 	"  ffs-ext2 [-b size] [-i bytes_per_inode] <blkdev>\n\n"
 	"args:\n"
-	"  <blkdev> - block device to format, such as /dvc/pata/0\n"
+	"  <blkdev> - block device to format, such as /dvc/ide/0\n"
 	"  -b size - block size in bytes (default: 1024)\n"
 	"  -i bytesperinode - bytes per inode ratio (default: 4096)\n"
 	"  -h - prints this help message\n";

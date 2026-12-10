@@ -17,8 +17,8 @@
 #include <panuti/registry.h>
 #include <panuti/mount.h>
 
-#define DISK_PATH "/dvc/pata/0"
-#define PART_PATH "/dvc/pata/0p1"
+#define DISK_PATH "/dvc/ide/0"
+#define PART_PATH "/dvc/ide/0p1"
 #define PARDET_PATH "/dvc/pardetr"
 #define GRUBBOOT_PATH "/dkr/install/grubboot.bin"
 #define FFSEXT2_PATH "/dkr/usr/bin/ffs-ext2"
@@ -429,7 +429,7 @@ int main(int argc, char** argv) {
 		FFSEXT2_PATH,
 		"-b",
 		"4096",
-		"/dvc/pata/0p1",
+		"/dvc/ide/0p1",
 		NULL
 	};
 	
@@ -462,7 +462,7 @@ int main(int argc, char** argv) {
 	printf("pinstall: mounting %s on /pinstmnt\n", PART_PATH);
 
 	mkdir("/pinstmnt");
-	if (mount("/pinstmnt", "ext2", "/dvc/pata/0p1") < 0) {
+	if (mount("/pinstmnt", "ext2", "/dvc/ide/0p1") < 0) {
 		printf("pinstall: could not mount %s\n", PART_PATH);
 		return -1;
 	}

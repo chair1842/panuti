@@ -216,7 +216,7 @@ static void pardet_unlink_stale(inode_t* dir, const char* name, size_t len, uint
 }
 
 void pardet_rescan(void) {
-	inode_t* dir = registry_find("/dvc/pata");
+	inode_t* dir = registry_find("/dvc/ide");
 	if (!dir || dir->type != INODE_DIR) {
 		return;
 	}
@@ -237,7 +237,7 @@ void pardet_rescan(void) {
 			continue;
 		}
 
-		const char prefix[] = "/dvc/pata/";
+		const char prefix[] = "/dvc/ide/";
 		char path[sizeof(prefix) + REG_MAX_NAME_LEN];
 		memcpy(path, prefix, sizeof(prefix) - 1);
 		memcpy(path + sizeof(prefix) - 1, d->name, d->name_len + 1);
