@@ -26,6 +26,7 @@
 #include <kernel/fb/dvc.h>
 #include <kernel/fbcon/dvc.h>
 #include <kernel/fbcon/fbcon.h>
+#include <kernel/ahci/ahci.h>
 
 static void idle_task_entry(void) {
     while (1) {
@@ -42,6 +43,7 @@ void kernel_main(void) {
 	
 	registry_mkdir("/dvc");
 	registry_mkdir("/dvc/ide");
+	registry_mkdir("/dvc/ahci");
 	registry_mkdir("/dvc/cdrom");
 	registry_mkdir("/dvc/time");
 	
@@ -75,6 +77,8 @@ void kernel_main(void) {
 	serial_dvc_init();
 
 	pci_init();
+
+	ahci_init();
 
 	acpi_init();
 

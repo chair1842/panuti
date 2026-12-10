@@ -215,11 +215,13 @@ static void pardet_unlink_stale(inode_t* dir, const char* name, size_t len, uint
 	}
 }
 
-void pardet_rescan(void) {
-	inode_t* dir = registry_find("/dvc/ide");
+static void pardet_rescan_prefix(const char* base) {
+	inode_t* dir = registry_find(base);
 	if (!dir || dir->type != INODE_DIR) {
 		return;
 	}
+
+	size_t base_len = strlen(base);
 
 	for (dirent_t* d = dir->children; d; d = d->next) {
 		if (!d->name || d->name_len == 0 || d->name_len >= REG_MAX_NAME_LEN ||
@@ -237,15 +239,24 @@ void pardet_rescan(void) {
 			continue;
 		}
 
-		const char prefix[] = "/dvc/ide/";
-		char path[sizeof(prefix) + REG_MAX_NAME_LEN];
-		memcpy(path, prefix, sizeof(prefix) - 1);
-		memcpy(path + sizeof(prefix) - 1, d->name, d->name_len + 1);
+		char path[REG_MAX_NAME_LEN + 32];
+		if (base_len + 1 + d->name_len >= sizeof(path)) {
+			continue;
+		}
+
+		memcpy(path, base, base_len);
+		path[base_len] = '/';
+		memcpy(path + base_len + 1, d->name, d->name_len + 1);
 
 		uint8_t present = 0;
 		pardet_scan(path, &present);
 		pardet_unlink_stale(dir, d->name, d->name_len, present);
 	}
+}
+
+void pardet_rescan(void) {
+	pardet_rescan_prefix("/dvc/ide");
+	pardet_rescan_prefix("/dvc/ahci");
 }
 
 static int pardetr_open(void* impl, void** out_impl) {

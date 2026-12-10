@@ -8,6 +8,7 @@
 #define MEMMAN_PRESENT 0x1
 #define MEMMAN_RW 0x2
 #define MEMMAN_USER 0x4
+#define MEMMAN_CACHE_DISABLE 0x10
 
 typedef void* addr_space_t;
 
