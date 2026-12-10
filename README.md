@@ -6,12 +6,14 @@ a unix-inspired hobbyist OS
 
 <img width="49%" alt="conway of life running on panuti" src="https://github.com/user-attachments/assets/8bc1d011-ece4-4487-a12a-779d88c42489" /> <img width="49%" alt="really slow editing on nib" src="https://github.com/user-attachments/assets/7fc04482-d8b3-457b-930c-872cb8978654" />
 
+*the provided gifs are in vga text mode, and are outdated, so i'll change them later*
+
 ## Features
 
 - Multitasking I386 kernel (no multiprocessing (SMP) yet)
 - Multiple arbitrary standard streams
 - Unix-inspired and some rethinking of how Unix does stuff
-- VGA text mode, PC Speaker, Serial UART supported
+- Framebuffer graphics, PC Speaker, Serial UART supported
 - PATA and CD-ROM support (with DMA (blazingly fast 🔥🔥⚡⚡🚀🚀 /j))
 - Shutdown and reboot using ACPI
 - ISO9660 and Ext2 filesystems
