@@ -718,6 +718,7 @@ pid_t task_procreate(task_t* caller, const procreate_args_t* args) {
 	t->creator_pid = caller->pid;
 
 	if (elf_load_segments(t->addr_space, elf_data, segs, nsegs) != 0) {
+		rc = PANUTIERRNO_NOMEM;
 		goto fail_task;
 	}
 
@@ -726,6 +727,7 @@ pid_t task_procreate(task_t* caller, const procreate_args_t* args) {
 
 	user_stack_t us;
 	if (user_stack_setup(t->addr_space, &us) != 0) {
+		rc = PANUTIERRNO_NOMEM;
 		goto fail_task;
 	}
 
@@ -733,6 +735,7 @@ pid_t task_procreate(task_t* caller, const procreate_args_t* args) {
 		exec_argc = 2 + (shebang_arg ? 1 : 0) + (args->argc > 0 ? args->argc - 1 : 0);
 
 		if (exec_argc > MAX_ARGV_COUNT) {
+			rc = PANUTIERRNO_INVALIDARG;
 			goto fail_task;
 		}
 
@@ -766,6 +769,7 @@ pid_t task_procreate(task_t* caller, const procreate_args_t* args) {
 
 	uint32_t user_esp;
 	if (task_build_user_argv_stack(us.pages, TASK_USER_STACK_PAGES, USER_STACK_VIRT_TOP, exec_argv, exec_argc, MAX_ARGV_BYTES, &user_esp) != 0) {
+		rc = PANUTIERRNO_INVALIDARG;
 		goto fail_task;
 	}
 

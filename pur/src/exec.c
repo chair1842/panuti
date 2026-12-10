@@ -714,10 +714,24 @@ static int exec_start(bool background, int* status_out, pid_t** bg_pids_out,
 				      OUT_FDS(i), out_count[i]);
 
 		if ((int32_t)pid < 0) {
-			printf("pur: %s: could not start (error %d)\n", argv[0], (int)pid);
-			// children already launched are still returned so the caller
-			// can put them in the job table and reap them later
+			printf("pur: %s: could not start (error: %d)\n", argv[0], (int)pid);
+
+			// children already launched keep running (and may fail once their
+			// pipes close). hand them to the caller for background jobs, but
+			// reap them here for foreground runs so they don't become zombies.
 			close_all();
+
+			if (!background) {
+				for (int j = 0; j < pur_nleaves; j++) {
+					if (!launched[j]) {
+						continue;
+					}
+
+					int ec = 0;
+					wait(pids[j], &ec);
+				}
+			}
+
 			return PUR_EXEC_ERR_PROCREATE;
 		}
 
