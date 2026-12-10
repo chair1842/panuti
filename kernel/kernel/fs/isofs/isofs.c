@@ -278,6 +278,11 @@ static struct inode* isofs_lookup(void* fs_impl, struct inode* dir, const char* 
 		return nullptr;
 	}
 
+	dirent_t* cached = registry_finddirent(dir, name, len);
+	if (cached) {
+		return cached->inode;
+	}
+
 	// what's dir's extent?
 	uint32_t sd_lba;
 	uint32_t sd_len;
