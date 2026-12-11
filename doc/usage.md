@@ -84,7 +84,7 @@ qemu-system-i386 -drive file=disk.img,format=raw,index=0,media=disk
 
 ## QEMU options
 
-you can use `-enable-kvm`, and `-cpu host` for speed.  
+I reccomend that you should use `-enable-kvm`, and `-cpu host`  for speed.
 for speed with the video display (for lag in framebuffer), use `-vga none -device virtio-vga`
 
 ### PC Speaker
@@ -92,3 +92,13 @@ for speed with the video display (for lag in framebuffer), use `-vga none -devic
 ```
 -audiodev pipewire,id=spk0 -machine pcspk-audiodev=spk0
 ```
+
+### SATA/AHCI
+
+in `pc` machine in qemu (the default qemu machine):
+
+```
+-device ahci,id=ahci0 -drive id=disk0,file=disk.img,format=raw,if=none -device ide-hd,drive=disk0,bus=ahci0.0
+```
+
+in `q35` machine, sata/ahci is the default so you can use the default intructions 
