@@ -20,6 +20,7 @@
 #include <kernel/sched/task.h>
 #include <kernel/sched/wait.h>
 #include <kernel/timer.h>
+#include "../../intpt/handlers/main.h"
 
 #define AHCI_PCI_CLASS_STORAGE 0x01
 #define AHCI_PCI_SUBCLASS_SATA 0x06
@@ -41,6 +42,7 @@
 #define AHCI_BOHC 0x28
 
 #define AHCI_GHC_AE (1u << 31)
+#define AHCI_GHC_IE (1u << 1)
 
 #define AHCI_CAP2_BOH (1u << 0)
 #define AHCI_BOHC_BOS (1u << 0)
@@ -75,7 +77,17 @@
 #define AHCI_PX_TFD_DRQ (1u << 3)
 #define AHCI_PX_TFD_BSY (1u << 7)
 
-#define AHCI_PX_IS_TFES (1u << 28)
+#define AHCI_PX_IS_DHRS (1u << 0)
+#define AHCI_PX_IS_INFS (1u << 26)
+#define AHCI_PX_IS_IFS (1u << 27)
+#define AHCI_PX_IS_HBDS (1u << 28)
+#define AHCI_PX_IS_HBFS (1u << 29)
+#define AHCI_PX_IS_TFES (1u << 30)
+
+#define AHCI_PX_IS_ERRORS (AHCI_PX_IS_INFS | AHCI_PX_IS_IFS | AHCI_PX_IS_HBDS | AHCI_PX_IS_HBFS | AHCI_PX_IS_TFES)
+
+#define AHCI_PX_IS_COMPLETION (AHCI_PX_IS_DHRS | AHCI_PX_IS_ERRORS)
+#define AHCI_PX_IE_MASK AHCI_PX_IS_COMPLETION
 
 #define AHCI_SSTS_DET_MASK 0x0Fu
 #define AHCI_SSTS_DET_PRESENT 3u
@@ -163,7 +175,17 @@ typedef struct ahci_port {
 	uint8_t port_index;
 	bool locked;
 	wait_queue_t lock_waiters;
+	wait_queue_t irq_waiters;
+	volatile bool irq_done;
+	volatile bool irq_error;
+	volatile uint32_t irq_is;
 } ahci_port_t;
+
+#define AHCI_MAX_PORTS 32
+
+static ahci_port_t* ahci_ports[AHCI_MAX_PORTS];
+static bool ahci_irq_enabled;
+static uint8_t ahci_irq_vector;
 
 static int next_sata_disk;
 
@@ -185,6 +207,40 @@ static inline void port_write(ahci_port_t* port, uint32_t offset, uint32_t value
 
 static bool ahci_timed_out(uint32_t deadline) {
 	return (int32_t)((uint32_t)timer_get_ticks() - deadline) >= 0;
+}
+
+static void ahci_irq_handler(registers_t* regs) {
+	(void)regs;
+
+	bool woke = false;
+
+	for (unsigned i = 0; i < AHCI_MAX_PORTS; i++) {
+		ahci_port_t* port = ahci_ports[i];
+
+		if (!port) {
+			continue;
+		}
+
+		uint32_t is = port_read(port, AHCI_PX_IS);
+		if (is == 0) {
+			continue;
+		}
+
+		port_write(port, AHCI_PX_IS, is);
+
+		if (is & AHCI_PX_IS_COMPLETION) {
+			port->irq_is = is;
+			port->irq_error = (is & AHCI_PX_IS_ERRORS) != 0;
+			port->irq_done = true;
+
+			wait_queue_wake_all(&port->irq_waiters);
+			woke = true;
+		}
+	}
+
+	if (woke) {
+		sched_schedule();
+	}
 }
 
 typedef struct {
@@ -277,7 +333,7 @@ static int ahci_controller_init(volatile uint32_t* hba) {
 	return 0;
 }
 
-static int ahci_pci_setup(volatile uint32_t** out_hba) {
+static int ahci_pci_setup(volatile uint32_t** out_hba, uint8_t* out_irq) {
 	pci_device_info_t dev;
 
 	if (!pci_find_class(AHCI_PCI_CLASS_STORAGE, AHCI_PCI_SUBCLASS_SATA, &dev)) {
@@ -331,6 +387,9 @@ static int ahci_pci_setup(volatile uint32_t** out_hba) {
 	}
 
 	*out_hba = (volatile uint32_t*)(uintptr_t)AHCI_MAP_BASE;
+	if (out_irq) {
+		*out_irq = dev.irq_line;
+	}
 
 	klog(
 		KLOG_INFO,
@@ -390,17 +449,80 @@ static void ahci_port_release(ahci_port_t* port) {
 }
 
 static int ahci_issue(ahci_port_t* port) {
+	uint32_t flags = irq_save_disable();
+
+	port->irq_done = false;
+	port->irq_error = false;
+	port->irq_is = 0;
+
 	port_write(port, AHCI_PX_IS, 0xFFFFFFFFu);
 	port_write(port, AHCI_PX_SERR, 0xFFFFFFFFu);
 	port_write(port, AHCI_PX_CI, 1u);
 
+	irq_restore(flags);
+
 	uint32_t deadline = (uint32_t)timer_get_ticks() + AHCI_TIMEOUT_TICKS;
+	task_t* self = sched_current();
+
+	if (self && ahci_irq_enabled) {
+		wait_entry_t entry;
+		wait_entry_init(&entry, self);
+		wait_queue_add(&port->irq_waiters, &entry);
+
+		flags = irq_save_disable();
+
+		self->wake_at = (int64_t)deadline;
+
+		while (!port->irq_done && !ahci_timed_out(deadline)) {
+			task_block(self);
+		}
+
+		self->wake_at = 0;
+		wait_queue_remove(&port->irq_waiters, &entry);
+		irq_restore(flags);
+
+		if (!port->irq_done) {
+			klog(
+				KLOG_WARN,
+				"ahci: port %u command timed out: CI 0x%x IS 0x%x\n",
+				port->port_index, port_read(port, AHCI_PX_CI),
+				port_read(port, AHCI_PX_IS)
+			);
+			
+			return -1;
+		}
+
+		if (port->irq_error) {
+			klog(
+				KLOG_WARN,
+				"ahci: port %u command failed: IS 0x%x TFD 0x%x SERR 0x%x\n",
+				port->port_index, port->irq_is, port_read(port, AHCI_PX_TFD),
+				port_read(port, AHCI_PX_SERR)
+			);
+			
+			return -1;
+		}
+
+		if (port_read(port, AHCI_PX_TFD) & AHCI_PX_TFD_ERR) {
+			klog(
+				KLOG_WARN,
+				"ahci: port %u task file error: TFD 0x%x SERR 0x%x\n",
+				port->port_index, port_read(port, AHCI_PX_TFD),
+				port_read(port, AHCI_PX_SERR)
+			);
+			
+			return -1;
+		}
+
+		return 0;
+	}
 
 	for (;;) {
 		uint32_t ci = port_read(port, AHCI_PX_CI);
 		uint32_t is = port_read(port, AHCI_PX_IS);
 
-		if (is & AHCI_PX_IS_TFES) {
+		if ((is & AHCI_PX_IS_ERRORS) || port->irq_error) {
+			port_write(port, AHCI_PX_IS, 0xFFFFFFFFu);
 			klog(
 				KLOG_WARN,
 				"ahci: port %u command failed: IS 0x%x TFD 0x%x SERR 0x%x\n",
@@ -412,6 +534,7 @@ static int ahci_issue(ahci_port_t* port) {
 		}
 
 		if (!(ci & 1u)) {
+			port_write(port, AHCI_PX_IS, is);
 			if (port_read(port, AHCI_PX_TFD) & AHCI_PX_TFD_ERR) {
 				klog(
 					KLOG_WARN,
@@ -419,7 +542,6 @@ static int ahci_issue(ahci_port_t* port) {
 					port->port_index, port_read(port, AHCI_PX_TFD),
 					port_read(port, AHCI_PX_SERR)
 				);
-				
 				return -1;
 			}
 
@@ -590,9 +712,9 @@ static int ahci_port_start(ahci_port_t* port) {
 	port_write(port, AHCI_PX_FB, port->dma_page_phys + AHCI_FIS_OFF);
 	port_write(port, AHCI_PX_FBU, 0);
 
-	port_write(port, AHCI_PX_IE, 0);
 	port_write(port, AHCI_PX_IS, 0xFFFFFFFFu);
 	port_write(port, AHCI_PX_SERR, 0xFFFFFFFFu);
+	port_write(port, AHCI_PX_IE, ahci_irq_enabled ? AHCI_PX_IE_MASK : 0);
 
 	uint32_t cmd = port_read(port, AHCI_PX_CMD);
 	cmd |= AHCI_PX_CMD_FRE;
@@ -615,6 +737,15 @@ static int ahci_port_start(ahci_port_t* port) {
 }
 
 static void ahci_port_free(ahci_port_t* port) {
+	if (port->port_index < AHCI_MAX_PORTS) {
+		ahci_ports[port->port_index] = nullptr;
+	}
+
+	if (port->regs) {
+		port_write(port, AHCI_PX_IE, 0);
+		port_write(port, AHCI_PX_IS, 0xFFFFFFFFu);
+	}
+
 	if (port->dma_page) {
 		vmalloc_free_pages(port->dma_page, 1);
 	}
@@ -705,6 +836,7 @@ static bool ahci_port_attach(volatile uint32_t* hba, unsigned index) {
 
 	memset(port, 0, sizeof(*port));
 	wait_queue_init(&port->lock_waiters);
+	wait_queue_init(&port->irq_waiters);
 	port->port_index = (uint8_t)index;
 	port->regs = (volatile uint32_t*)((uint8_t*)hba + AHCI_PORT_BASE + index * AHCI_PORT_STRIDE);
 
@@ -725,6 +857,10 @@ static bool ahci_port_attach(volatile uint32_t* hba, unsigned index) {
 		klog(KLOG_INFO, "ahci: port %u has signature 0x%08x, skipping\n", index, sig);
 		kfree(port);
 		return false;
+	}
+
+	if (index < AHCI_MAX_PORTS) {
+		ahci_ports[index] = port;
 	}
 
 	port->dma_page = vmalloc_pages(1);
@@ -789,8 +925,9 @@ static bool ahci_port_attach(volatile uint32_t* hba, unsigned index) {
 
 void ahci_init(void) {
 	volatile uint32_t* hba = nullptr;
+	uint8_t irq_line = 0;
 
-	if (ahci_pci_setup(&hba) != 0) {
+	if (ahci_pci_setup(&hba, &irq_line) != 0) {
 		return;
 	}
 
@@ -798,14 +935,28 @@ void ahci_init(void) {
 		return;
 	}
 
+	if (irq_line > 0 && irq_line < 16) {
+		ahci_irq_vector = (uint8_t)(32 + irq_line);
+		register_handler(ahci_irq_vector, ahci_irq_handler);
+		ahci_irq_enabled = true;
+	} else {
+		klog(KLOG_WARN, "ahci: no usable PCI IRQ (line %u), polling instead\n", irq_line);
+	}
+
 	uint32_t pi = hba_read(hba, AHCI_PI);
 	klog(KLOG_INFO, "ahci: implemented ports 0x%08x\n", pi);
 
-	for (unsigned n = 0; n < 32; n++) {
+	for (unsigned n = 0; n < AHCI_MAX_PORTS; n++) {
 		if (!(pi & (1u << n))) {
 			continue;
 		}
 
 		ahci_port_attach(hba, n);
+	}
+
+	if (ahci_irq_enabled) {
+		uint32_t ghc = hba_read(hba, AHCI_GHC);
+		hba_write(hba, AHCI_GHC, ghc | AHCI_GHC_AE | AHCI_GHC_IE);
+		klog(KLOG_INFO, "ahci: using IRQ %u (vector %u)\n", irq_line, ahci_irq_vector);
 	}
 }
