@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "handlers.h"
-#include <kernel/irq.h>
 #include <kernel/klog.h>
 #include <kernel/sched/sched.h>
 #include <kernel/sched/task.h>
@@ -16,11 +15,11 @@ void page_fault_handler(registers_t* regs) {
 	uint32_t cr2;
 	__asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
 
-	uint8_t present  = regs->error & 0x1;
-	uint8_t write    = (regs->error >> 1) & 0x1;
-	uint8_t user     = (regs->error >> 2) & 0x1;
+	uint8_t present = regs->error & 0x1;
+	uint8_t write = (regs->error >> 1) & 0x1;
+	uint8_t user = (regs->error >> 2) & 0x1;
 	uint8_t reserved = (regs->error >> 3) & 0x1;
-	uint8_t ifetch   = (regs->error >> 4) & 0x1;
+	uint8_t ifetch = (regs->error >> 4) & 0x1;
 
 	int fault = MEMMAN_FAULT_BAD;
 	if (!present && !reserved && cr2 < KERNEL_VIRT_OFFSET) {
@@ -71,14 +70,6 @@ void page_fault_handler(registers_t* regs) {
 		current->pid, regs->esp, regs->useresp, regs->ebp
 	);
 
-	uint32_t flags = irq_save_disable();
-
-	current->exit_code = FAULT_EXIT_CODE;
-	current->state = TASK_TERMINATED;
-	task_wake_waiters(current->pid);
-
-	sched_schedule();
-
-	irq_restore(flags);
-	kpanic("page fault: sched_schedule returned on a terminated task\n");
+	task_do_exit(FAULT_EXIT_CODE);
+	kpanic("page fault: task_do_exit returned on a terminated task\n");
 }

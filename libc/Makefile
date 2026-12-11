@@ -108,7 +108,8 @@ panuti/event/ev_loop.o \
 panuti/pwerop/reboot.o \
 panuti/pwerop/shutdown.o \
 panuti/handle/hpath.o \
-panuti/stream/spath.o 
+panuti/stream/spath.o \
+panuti/mmap/mmapf.o \
 
 OBJS=\
 $(FREEOBJS) \

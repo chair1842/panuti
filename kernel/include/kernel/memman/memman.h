@@ -9,6 +9,8 @@
 #define MEMMAN_RW 0x2
 #define MEMMAN_USER 0x4
 #define MEMMAN_CACHE_DISABLE 0x10
+#define MEMMAN_DIRTY 0x40
+#define MEMMAN_SHARED 0x400
 
 typedef void* addr_space_t;
 
@@ -29,6 +31,7 @@ void memman_map_in(addr_space_t addr_space, uint32_t virt, uint32_t phys, uint32
 void memman_map_in_run(addr_space_t addr_space, uint32_t virt, const uint32_t* phys, uint32_t count, uint32_t flags);
 void memman_unmap_in(addr_space_t addr_space, uint32_t virt);
 uint32_t memman_get_phys(uint32_t virt);
+uint32_t memman_get_pte(uint32_t virt);
 uint32_t memman_alloc_frame(void);
 void memman_free_frame(uint32_t phys);
 

@@ -132,4 +132,7 @@ int32_t syshandler_hpath(uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4);
 // get path backing a stream handle
 int32_t syshandler_spath(uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4);
 
+// map a file and return its base address, or a negative error
+int32_t syshandler_mmapf(uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4);
+
 #endif

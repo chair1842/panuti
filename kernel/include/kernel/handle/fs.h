@@ -34,4 +34,15 @@ extern const handle_ops_t fs_file_ops;
 
 void* fs_open_file(void* fs_impl, const fs_ops_t* fs_ops, struct inode* node);
 
+// positional I/O on a file handle's impl, the handle offset is left alone
+int fs_file_pread(void* impl, void* buf, size_t len, size_t offset);
+int fs_file_pwrite(void* impl, const void* buf, size_t len, size_t offset);
+int fs_file_size(void* impl, uint64_t* out);
+
+// a second, independent open of the same file that can outlive the fd. it pins
+// the inode and the mount until fs_file_release()
+void* fs_file_reopen(void* impl);
+void fs_file_release(void* impl);
+struct inode* fs_file_node(void* impl);
+
 #endif

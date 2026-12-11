@@ -22,6 +22,7 @@ void vmm_map_in(void* addr_space, uint32_t virt_addr, uint32_t phys_addr, uint32
 void vmm_map_in_run(void* addr_space, uint32_t virt_addr, const uint32_t* phys, uint32_t count, uint32_t flags);
 void vmm_unmap_in(void* addr_space, uint32_t virt_addr);
 uint32_t vmm_get_phys(uint32_t virt_addr);
+uint32_t vmm_get_pte(uint32_t virt_addr);
 void* vmm_create_page_dir(void);
 void vmm_destroy_page_dir(void* addr_space);
 void* vmm_get_kernel_page_dir(void);

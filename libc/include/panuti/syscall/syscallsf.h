@@ -12,6 +12,7 @@
 #include <sys/types.h>
 #include "procreate.h"
 #include "panuti/blkinfo.h"
+#include "panuti/mmap.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -223,6 +224,10 @@ static inline int32_t panutisysf_hpath(int fd, char* buf, size_t len) {
 
 static inline int32_t panutisysf_spath(int streamno, bool is_out, char* buf, size_t len) {
 	return panuti_syscall(SYSHANDLER_SPATH, (uint32_t)streamno, (uint32_t)is_out, (uint32_t)buf, (uint32_t)len);
+}
+
+static inline int32_t panutisysf_mmapf(size_t len, int prot, void* addr_hint, mmap_fd_t* mmap_fd) {
+	return panuti_syscall(SYSHANDLER_MMAPF, (uint32_t)len, (uint32_t)prot, (uint32_t)addr_hint, (uint32_t)mmap_fd);
 }
 
 #if defined(__cplusplus)

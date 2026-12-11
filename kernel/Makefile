@@ -152,7 +152,9 @@ kernel/fbcon/font.o \
 kernel/fbcon/ssfnw.o \
 kernel/fbcon/fbcon.o \
 kernel/fbcon/dvc.o \
-kernel/log/kpanic_fb.o
+kernel/log/kpanic_fb.o \
+kernel/syscall/handlers/mmapf.o \
+kernel/memman/filemap.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

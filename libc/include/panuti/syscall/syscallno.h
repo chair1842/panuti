@@ -49,6 +49,7 @@ extern "C" {
 #define SYSHANDLER_BLKINFO 39
 #define SYSHANDLER_HPATH 40
 #define SYSHANDLER_SPATH 41
+#define SYSHANDLER_MMAPF 42
 
 #if defined(__cplusplus)
 }

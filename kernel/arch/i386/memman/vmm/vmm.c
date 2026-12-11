@@ -18,6 +18,7 @@
 #define PAGE_RW 0x2
 #define PAGE_USER 0x4
 #define PAGE_LAZY 0x200
+#define PAGE_SHARED 0x400
 
 extern uint32_t boot_page_dir[1024];
 extern uint32_t boot_page_table[1024];
@@ -183,6 +184,17 @@ uint32_t vmm_get_phys(uint32_t virt_addr) {
 	return table[pte_i] & ~0xFFF;
 }
 
+uint32_t vmm_get_pte(uint32_t virt_addr) {
+	uint32_t pde_i = virt_addr >> 22;
+	uint32_t pte_i = (virt_addr >> 12) & 0x3FF;
+
+	if (!(current_page_dir()[pde_i] & PAGE_PRESENT)) {
+		return 0;
+	}
+
+	return pte_get_table(pde_i)[pte_i];
+}
+
 void* vmm_get_kernel_page_dir(void) {
 	return (void*)((uint32_t)boot_page_dir - KERNEL_VIRT_OFFSET);
 }
@@ -256,7 +268,7 @@ void vmm_destroy_page_dir(void* addr_space) {
 
 		uint32_t* table = pte_get_table(i);
 		for (uint32_t j = 0; j < 1024; j++) {
-			if (table[j] & PAGE_PRESENT) {
+			if ((table[j] & PAGE_PRESENT) && !(table[j] & PAGE_SHARED)) {
 				pmm_freep(table[j] & ~0xFFF);
 			}
 		}
@@ -480,9 +492,11 @@ int vmm_unmap_run_free(uint32_t virt, uint32_t count) {
 
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t v = virt + i * PAGE_SIZE;
-		uint32_t frame = vmm_get_phys(v);
+		uint32_t pte = vmm_get_pte(v);
 		vmm_unmap(v);
-		pmm_freep(frame);
+		if ((pte & PAGE_PRESENT) && !(pte & PAGE_SHARED)) {
+			pmm_freep(pte & ~0xFFF);
+		}
 	}
 
 	irq_restore(saved_flags);

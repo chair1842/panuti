@@ -5,6 +5,7 @@
 #include <kernel/memman/slab.h>
 #include <panuti/errno.h>
 #include <panuti/seek.h>
+#include <kernel/handle/mount.h>
 
 typedef struct fs_file {
 	void* file_impl;
@@ -153,4 +154,67 @@ void* fs_open_file(void* fs_impl, const fs_ops_t* fs_ops, struct inode* node) {
 	f->offset = 0;
 
 	return f;
+}
+
+int fs_file_pread(void* impl, void* buf, size_t len, size_t offset) {
+	fs_file_t* f = (fs_file_t*)impl;
+	if (!f->fs_ops->read) {
+		return PANUTIERRNO_UNSUPPORTEDOP;
+	}
+
+	return f->fs_ops->read(f->file_impl, buf, len, offset);
+}
+
+int fs_file_pwrite(void* impl, const void* buf, size_t len, size_t offset) {
+	fs_file_t* f = (fs_file_t*)impl;
+	if (!f->fs_ops->write) {
+		return PANUTIERRNO_UNSUPPORTEDOP;
+	}
+
+	return f->fs_ops->write(f->file_impl, buf, len, offset);
+}
+
+int fs_file_size(void* impl, uint64_t* out) {
+	fs_file_t* f = (fs_file_t*)impl;
+	inode_attr_t attr;
+
+	if (!f->fs_ops->getattr || !f->node ||
+	    f->fs_ops->getattr(f->fs_impl, f->node, &attr) != 0 ||
+	    !(attr.valid & INODE_ATTR_SIZE) || attr.size < 0) {
+		return -1;
+	}
+
+	*out = (uint64_t)attr.size;
+	return 0;
+}
+
+void* fs_file_reopen(void* impl) {
+	fs_file_t* f = (fs_file_t*)impl;
+	fs_file_t* copy = fs_open_file(f->fs_impl, f->fs_ops, f->node);
+	if (!copy) {
+		return nullptr;
+	}
+
+	inode_ref(copy->node);
+	if (copy->node->mnt) {
+		copy->node->mnt->refcount++;
+	}
+
+	return copy;
+}
+
+void fs_file_release(void* impl) {
+	fs_file_t* f = (fs_file_t*)impl;
+	struct inode* node = f->node;
+
+	if (node->mnt && node->mnt->refcount > 0) {
+		node->mnt->refcount--;
+	}
+
+	fs_file_close(f, nullptr);
+	inode_unref(node);
+}
+
+struct inode* fs_file_node(void* impl) {
+	return ((fs_file_t*)impl)->node;
 }

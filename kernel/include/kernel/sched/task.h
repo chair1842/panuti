@@ -10,6 +10,7 @@
 #include <panuti/syscall/procreate.h>
 
 struct point;
+struct filemap_region;
 
 #define TASK_KERNEL_STACK_PAGES 4
 #define TASK_KERNEL_STACK_SIZE (TASK_KERNEL_STACK_PAGES * 4096)
@@ -79,6 +80,8 @@ typedef struct task {
 	
 	bool kill_pending;
 	bool killable;
+	
+	struct filemap_region* maps;
 } task_t;
 
 typedef struct task_info {

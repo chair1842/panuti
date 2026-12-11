@@ -17,8 +17,19 @@ extern "C" {
 
 #define MMAPAN_MAX (16 * 1024 * 1024)
 
-int32_t mmapan(size_t len, int prot, void* addr_hint);
+typedef enum mmapf_flag {
+	MMAPF_SHARED,
+	MMAPF_PRIVATE
+} mmapf_flag_t;
 
+typedef struct mmap_fd {
+	mmapf_flag_t flag;
+	int fd;
+	uint64_t offset; // must be page aligned
+} mmap_fd_t;
+
+int32_t mmapan(size_t len, int prot, void* addr_hint);
+int32_t mmapf(size_t len, int prot, void* addr_hint, mmap_fd_t* mmap_fd);
 int32_t munmap(void* addr, size_t len);
 
 #if defined(__cplusplus)

@@ -19,6 +19,7 @@
 #include <kernel/irq.h>
 #include <kernel/elf.h>
 #include <panuti/errno.h>
+#include <kernel/memman/filemap.h>
 
 #define MAX_ARGV_BYTES (TASK_USER_STACK_SIZE - TASK_USER_CONTEXT_BYTES)
 #define ELF_READ_MAX (256 * 1024)
@@ -179,6 +180,7 @@ static task_t* task_alloc_common(void) {
 	t->exit_code = 0;
 	t->wake_at = 0;
 	t->exit_point = nullptr;
+	t->maps = nullptr;
 	t->wait_pid_count = 0;
 	t->creator_pid = 0;
 	t->name[0] = '\0';
@@ -928,6 +930,18 @@ void task_wake_waiters(pid_t exited_pid) {
 
 void task_do_exit(uint32_t exit_code) {
 	task_t* current = sched_current();
+
+	if (current && current->maps) {
+		current->killable = false;
+		bool killed = current->kill_pending;
+		current->kill_pending = false;
+
+		irq_enable();
+		filemap_release_all(current);
+
+		current->kill_pending = killed;
+	}
+
 	uint32_t flags = irq_save_disable();
 
 	if (!current) {

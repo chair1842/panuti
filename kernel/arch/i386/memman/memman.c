@@ -28,6 +28,10 @@ uint32_t memman_get_phys(uint32_t virt) {
 	return vmm_get_phys(virt);
 }
 
+uint32_t memman_get_pte(uint32_t virt) {
+	return vmm_get_pte(virt);
+}
+
 uint32_t memman_alloc_frame(void) {
 	return pmm_allocp();
 }

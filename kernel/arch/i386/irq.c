@@ -12,3 +12,7 @@ uint32_t irq_save_disable(void) {
 void irq_restore(uint32_t flags) {
 	__asm__ __volatile__("push %0\n\tpopf" :: "r"(flags) : "memory", "cc");
 }
+
+void irq_enable(void) {
+	__asm__ __volatile__("sti" ::: "memory");
+}
