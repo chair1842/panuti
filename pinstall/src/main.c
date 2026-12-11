@@ -17,11 +17,13 @@
 #include <panuti/registry.h>
 #include <panuti/mount.h>
 
-#define DISK_PATH "/dvc/ide/0"
-#define PART_PATH "/dvc/ide/0p1"
+#define DVC_ROOT "/dvc"
 #define PARDET_PATH "/dvc/pardetr"
 #define GRUBBOOT_PATH "/dkr/install/grubboot.bin"
 #define FFSEXT2_PATH "/dkr/usr/bin/ffs-ext2"
+
+#define DISK_PATH_MAX 128
+#define MAX_DISK_OPTIONS 16
 
 #define SECTOR_SIZE 512u
 #define PARTITION_START_LBA 2048u
@@ -83,6 +85,293 @@ static void format_size(unsigned long long bytes, char* buffer) {
 }
 
 static unsigned long copied_files;
+
+static char disk_path[DISK_PATH_MAX];
+static char part_path[DISK_PATH_MAX];
+
+typedef struct {
+	char path[DISK_PATH_MAX];
+	unsigned long long bytes;
+} disk_option_t;
+
+static int join_path(char* out, size_t cap, const char* dir, const char* name) {
+	size_t dirlen = strlen(dir);
+	size_t namelen = strlen(name);
+
+	if (dirlen + 1 + namelen + 1 > cap) {
+		return -1;
+	}
+
+	memcpy(out, dir, dirlen);
+	out[dirlen] = '/';
+	memcpy(out + dirlen + 1, name, namelen + 1);
+	return 0;
+}
+
+static int make_partition_path(const char* disk, char* out, size_t cap) {
+	size_t len = strlen(disk);
+
+	if (len + 3 > cap) {
+		return -1;
+	}
+
+	memcpy(out, disk, len);
+	out[len] = 'p';
+	out[len + 1] = '1';
+	out[len + 2] = '\0';
+	return 0;
+}
+
+static int is_partition_name(const char* name) {
+	size_t len = strlen(name);
+
+	return len >= 2 && name[len - 2] == 'p' && name[len - 1] >= '1' && name[len - 1] <= '4';
+}
+
+static int query_disk_size(const char* path, unsigned long long* bytes_out) {
+	blkinfo_t info;
+	int fd = handle_open(path);
+
+	if (fd < 0) {
+		return -1;
+	}
+
+	if (panutisysf_blkinfo(fd, &info) < 0) {
+		handle_close(fd);
+		return -1;
+	}
+
+	handle_close(fd);
+	*bytes_out = (unsigned long long)info.blkcount * info.blksize;
+	return 0;
+}
+
+static void add_disk_option(disk_option_t* options, int* count, int max, const char* path) {
+	unsigned long long bytes;
+	size_t len;
+
+	if (*count >= max) {
+		return;
+	}
+
+	if (query_disk_size(path, &bytes) != 0) {
+		return;
+	}
+
+	len = strlen(path);
+	if (len >= sizeof(options[*count].path)) {
+		return;
+	}
+
+	memcpy(options[*count].path, path, len + 1);
+	options[*count].bytes = bytes;
+	(*count)++;
+}
+
+static int collect_disks(disk_option_t* options, int max) {
+	dirent_entry_t entry;
+	int root = handle_open(DVC_ROOT);
+	int count = 0;
+
+	if (root < 0) {
+		return -1;
+	}
+
+	while (readdir(root, &entry) == 0) {
+		char child[DISK_PATH_MAX];
+		int dir;
+
+		if (entry.name[0] == '.') {
+			continue;
+		}
+
+		if (join_path(child, sizeof(child), DVC_ROOT, entry.name) != 0) {
+			continue;
+		}
+
+		if (entry.type == INODE_BLOCK) {
+			if (!is_partition_name(entry.name)) {
+				add_disk_option(options, &count, max, child);
+			}
+			continue;
+		}
+
+		if (entry.type != INODE_DIR || strcmp(entry.name, "cdrom") == 0) {
+			continue;
+		}
+
+		dir = handle_open(child);
+		if (dir < 0) {
+			continue;
+		}
+
+		dirent_entry_t child_entry;
+		while (readdir(dir, &child_entry) == 0) {
+			char path[DISK_PATH_MAX];
+
+			if (child_entry.name[0] == '.' || child_entry.type != INODE_BLOCK) {
+				continue;
+			}
+
+			if (is_partition_name(child_entry.name)) {
+				continue;
+			}
+
+			if (join_path(path, sizeof(path), child, child_entry.name) == 0) {
+				add_disk_option(options, &count, max, path);
+			}
+		}
+
+		handle_close(dir);
+	}
+
+	handle_close(root);
+	return count;
+}
+
+static int read_line(int stream, char* buffer, size_t cap) {
+	size_t used = 0;
+
+	if (cap == 0) {
+		return -1;
+	}
+
+	for (;;) {
+		char c;
+		int n = stream_read(stream, &c, 1);
+
+		if (n < 0) {
+			return -1;
+		}
+
+		if (n == 0 || c == '\n') {
+			break;
+		}
+
+		if (c == '\r') {
+			continue;
+		}
+
+		if (used + 1 < cap) {
+			buffer[used++] = c;
+		}
+	}
+
+	buffer[used] = '\0';
+	return (int)used;
+}
+
+static void trim_line(char* line) {
+	char* start = line;
+
+	while (*start == ' ' || *start == '\t') {
+		start++;
+	}
+
+	if (start != line) {
+		memmove(line, start, strlen(start) + 1);
+	}
+
+	char* end = line + strlen(line);
+	while (end > line && (end[-1] == ' ' || end[-1] == '\t')) {
+		*--end = '\0';
+	}
+}
+
+static int all_digits(const char* text) {
+	if (*text == '\0') {
+		return 0;
+	}
+
+	for (; *text; text++) {
+		if (*text < '0' || *text > '9') {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+static int prompt_disk_path(char* out, size_t cap) {
+	disk_option_t options[MAX_DISK_OPTIONS];
+	int count = collect_disks(options, MAX_DISK_OPTIONS);
+
+	if (count < 0) {
+		printf("pinstall: could not read %s\n", DVC_ROOT);
+		return -1;
+	}
+
+	if (count == 0) {
+		printf("pinstall: no installable disks found under %s\n", DVC_ROOT);
+		return -1;
+	}
+
+	printf("Available disks:\n");
+	for (int i = 0; i < count; i++) {
+		char sizef[32];
+		format_size(options[i].bytes, sizef);
+		printf("  [%d] %s (%s)\n", i, options[i].path, sizef);
+	}
+	
+	printf("\n");
+
+	for (;;) {
+		char line[DISK_PATH_MAX];
+		int n;
+
+		printf("Disk path or number: ");
+		n = read_line(0, line, sizeof(line));
+		if (n < 0) {
+			printf("pinstall: could not read disk path\n");
+			return -1;
+		}
+
+		trim_line(line);
+		if (line[0] == '\0') {
+			continue;
+		}
+
+		if (all_digits(line)) {
+			int index = 0;
+			int valid = 1;
+
+			for (const char* p = line; *p; p++) {
+				if (index > count) {
+					valid = 0;
+					break;
+				}
+				
+				index = index * 10 + (*p - '0');
+			}
+
+			if (valid && index < count) {
+				size_t len = strlen(options[index].path);
+				if (len < cap) {
+					memcpy(out, options[index].path, len + 1);
+					return 0;
+				}
+			}
+
+			printf("pinstall: no disk %s in the list\n", line);
+			continue;
+		}
+
+		unsigned long long bytes;
+		if (query_disk_size(line, &bytes) != 0) {
+			printf("pinstall: %s is not an accessible block device\n", line);
+			continue;
+		}
+
+		size_t len = strlen(line);
+		if (len >= cap) {
+			printf("pinstall: path is too long\n");
+			continue;
+		}
+
+		memcpy(out, line, len + 1);
+		return 0;
+	}
+}
 
 static void report_copied_file(const char* path, size_t size, void* user) {
 	char sizef[32];
@@ -298,15 +587,15 @@ static int rescan_and_check_partition(void) {
 
 	printf("pinstall: rescanning partitions\n");
 
-	if (panutisysf_nexist(PART_PATH) != 1) {
-		printf("pinstall: partition detection failed: %s does not exist\n", PART_PATH);
+	if (panutisysf_nexist(part_path) != 1) {
+		printf("pinstall: partition detection failed: %s does not exist\n", part_path);
 		return -1;
 	}
 
 	{
-		int part_fd = handle_open(PART_PATH);
+		int part_fd = handle_open(part_path);
 		if (part_fd < 0) {
-			printf("pinstall: %s exists but could not be opened\n", PART_PATH);
+			printf("pinstall: %s exists but could not be opened\n", part_path);
 			return -1;
 		}
 		
@@ -347,16 +636,27 @@ int main(int argc, char** argv) {
 	(void)argc;
 	(void)argv;
 
-	int devfd = handle_open(DISK_PATH);
+	printf("PINSTALL - PANUTI INSTALLER\n\n");
+
+	if (prompt_disk_path(disk_path, sizeof(disk_path)) != 0) {
+		return -1;
+	}
+
+	if (make_partition_path(disk_path, part_path, sizeof(part_path)) != 0) {
+		printf("pinstall: disk path is too long\n");
+		return -1;
+	}
+
+	int devfd = handle_open(disk_path);
 	if (devfd < 0) {
-		printf("pinstall: could not open %s\n", DISK_PATH);
+		printf("pinstall: could not open %s\n", disk_path);
 		return -1;
 	}
 
 	blkinfo_t info;
 	if (panutisysf_blkinfo(devfd, &info) < 0) {
 		handle_close(devfd);
-		printf("pinstall: could not query block info on %s\n", DISK_PATH);
+		printf("pinstall: could not query block info on %s\n", disk_path);
 		return -1;
 	}
 
@@ -385,26 +685,23 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	printf("PINSTALL - PANUTI INSTALLER\n\n");
-	printf("Installing on: %s\n", DISK_PATH);
+	printf("\nInstalling on: %s\n", disk_path);
+	printf("Partition: %s\n", part_path);
 	printf("Disk size: %s\n\n", blkcapf);
 	printf("WARNING: ALL DATA WILL BE ERASED\n\n");
 	printf("Type \"install\" to continue: ");
 
 	char confirm[32];
 
-	int n = stream_read(0, confirm, sizeof(confirm) - 1);
+	int n = read_line(0, confirm, sizeof(confirm));
 	if (n < 0) {
 		free(grubboot);
 		handle_close(devfd);
-		printf("pinstall: could not read in0\n");
+		printf("pinstall: could not read confirmation\n");
 		return -1;
 	}
 
-	confirm[n] = '\0';
-	while (n > 0 && (confirm[n - 1] == '\n' || confirm[n - 1] == '\r')) {
-		confirm[--n] = '\0';
-	}
+	trim_line(confirm);
 
 	if (strcmp(confirm, "install") != 0) {
 		free(grubboot);
@@ -429,11 +726,11 @@ int main(int argc, char** argv) {
 		FFSEXT2_PATH,
 		"-b",
 		"4096",
-		"/dvc/ide/0p1",
+		part_path,
 		NULL
 	};
 	
-	printf("pinstall: formatting %s\n", PART_PATH);
+	printf("pinstall: formatting %s\n", part_path);
 
 	int ffspid = procreate(
 		FFSEXT2_PATH,
@@ -459,11 +756,11 @@ int main(int argc, char** argv) {
 	}
 
 	printf("pinstall: filesystem created\n");
-	printf("pinstall: mounting %s on /pinstmnt\n", PART_PATH);
+	printf("pinstall: mounting %s on /pinstmnt\n", part_path);
 
 	mkdir("/pinstmnt");
-	if (mount("/pinstmnt", "ext2", "/dvc/ide/0p1") < 0) {
-		printf("pinstall: could not mount %s\n", PART_PATH);
+	if (mount("/pinstmnt", "ext2", part_path) < 0) {
+		printf("pinstall: could not mount %s\n", part_path);
 		return -1;
 	}
 
@@ -486,7 +783,7 @@ int main(int argc, char** argv) {
 
 	unmount("/pinstmnt");
 
-	printf("PINSTALL: INSTALLATION SUCCESFUL\n\n");
+	printf("\nPINSTALL: INSTALLATION SUCCESFUL\n\n");
 	printf("Now you can:\n");
 	printf("  1. remove the CD\n");
 	printf("  2. and reboot\n\n");
