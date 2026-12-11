@@ -11,6 +11,9 @@
 #include <string.h>
 #include <kernel/fb/dvc.h>
 #include <kernel/fbcon/fbcon.h>
+#include <kernel/memman/filemap.h>
+#include <kernel/memman/layout.h>
+#include <kernel/sched/sched.h>
 
 typedef struct {
 	char text[32];
@@ -130,6 +133,7 @@ typedef struct {
 } fb_data_handle_t;
 
 static int fb_data_open_count;
+static int fb_data_map_count;
 
 int fb_dvc_held(void) {
 	return fb_data_open_count > 0;
@@ -229,19 +233,49 @@ static int fb_data_seek(void* impl, int whence, int64_t offset) {
 	return 0;
 }
 
-static int fb_data_close(void* impl, struct task* self) {
-	(void)self;
+static void fb_data_unref(void) {
 	if (fb_data_open_count > 0) {
 		fb_data_open_count--;
 	}
-	
-	kfree(impl);
 
 	if (fb_data_open_count == 0) {
 		fbcon_release();
 	}
+}
 
+static int fb_data_close(void* impl, struct task* self) {
+	(void)self;
+	kfree(impl);
+	fb_data_unref();
 	return 0;
+}
+
+static void fb_data_unmap(void* impl) {
+	(void)impl;
+	fb_data_map_count--;
+	fb_data_unref();
+}
+
+static int fb_data_mmap(void* impl, uint32_t base, uint32_t npages, uint32_t offset, uint32_t flags, mmapf_flag_t type) {
+	(void)impl;
+
+	if (type != MMAPF_SHARED || !kernel_fb.back) {
+		return PANUTIERRNO_INVALIDARG;
+	}
+
+	uint32_t fb_pages = ((uint32_t)kernel_fb.size + PAGE_MASK) / PAGE_SIZE;
+	uint32_t first = offset / PAGE_SIZE;
+	if (first >= fb_pages || npages > fb_pages - first) {
+		return PANUTIERRNO_INVALIDARG;
+	}
+
+	int rc = filemap_map_device(sched_current(), kernel_fb.back + offset, base, npages, flags, fb_data_unmap, nullptr);
+	if (rc == 0) {
+		fb_data_open_count++;
+		fb_data_map_count++;
+	}
+
+	return rc;
 }
 
 static const handle_ops_t fb_data_ops = {
@@ -253,6 +287,7 @@ static const handle_ops_t fb_data_ops = {
 	.close = fb_data_close,
 	.resize = op_not_supported_resize,
 	.seek = fb_data_seek,
+	.mmap = fb_data_mmap,
 };
 
 static int fb_flip_open(void* impl, void** out_impl) {
@@ -263,7 +298,13 @@ static int fb_flip_open(void* impl, void** out_impl) {
 
 static int fb_flip_activate(void* impl) {
 	(void)impl;
-	fb_flip();
+
+	if (fb_data_map_count > 0) {
+		fb_flip_all();
+	} else {
+		fb_flip();
+	}
+
 	return PANUTIERRNO_PLAINSUCCESS;
 }
 

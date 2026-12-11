@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <panuti/inode_type.h>
+#include <panuti/mmap.h>
 
 struct task;
 struct inode;
@@ -21,6 +22,7 @@ typedef struct {
 	int (*close)(void* impl, struct task* self);
 	int (*resize)(void* impl, uint64_t new_size);
 	int (*seek)(void* impl, int whence, int64_t offset);
+	int (*mmap)(void* impl, uint32_t base, uint32_t npages, uint32_t offset, uint32_t flags, mmapf_flag_t type);
 } handle_ops_t;
 
 typedef struct {

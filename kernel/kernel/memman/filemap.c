@@ -26,7 +26,8 @@ typedef struct shpage {
 
 typedef struct filemap_region {
 	struct filemap_region* next;
-	void* file;
+	void* impl;
+	void (*release)(void* impl);
 	inode_t* node;
 	uint32_t base;
 	uint32_t offset;
@@ -36,6 +37,7 @@ typedef struct filemap_region {
 } filemap_region_t;
 
 static shpage_t* shpages[SHPAGE_BUCKETS];
+static shpage_t device_page;
 static bool filemap_locked;
 
 static void filemap_lock(void) {
@@ -150,7 +152,12 @@ int filemap_map_private(void* file, uint32_t base, uint32_t npages, uint32_t off
 }
 
 static void region_free(filemap_region_t* r) {
-	fs_file_release(r->file);
+	if (r->release) {
+		r->release(r->impl);
+	} else {
+		fs_file_release(r->impl);
+	}
+
 	kfree(r);
 }
 
@@ -160,14 +167,21 @@ static void region_drop_page(filemap_region_t* r, uint32_t i) {
 	uint32_t offset = r->offset + i * PAGE_SIZE;
 	uint64_t size;
 
+	if (page == &device_page) {
+		memman_unmap(virt);
+		r->pages[i] = nullptr;
+		r->live--;
+		return;
+	}
+
 	if ((memman_get_pte(virt) & MEMMAN_DIRTY) &&
-	    fs_file_size(r->file, &size) == 0 && offset < size) {
+	    fs_file_size(r->impl, &size) == 0 && offset < size) {
 		size_t len = PAGE_SIZE;
 		if (size - offset < len) {
 			len = (size_t)(size - offset);
 		}
 
-		if (fs_file_pwrite(r->file, (const void*)virt, len, offset) != (int)len) {
+		if (fs_file_pwrite(r->impl, (const void*)virt, len, offset) != (int)len) {
 			klog(KLOG_WARN, "filemap: writeback at offset %u failed\n", offset);
 		}
 	}
@@ -184,13 +198,14 @@ int filemap_map_shared(task_t* t, void* file, uint32_t base, uint32_t npages, ui
 		return PANUTIERRNO_NOMEM;
 	}
 
-	r->file = fs_file_reopen(file);
-	if (!r->file) {
+	r->impl = fs_file_reopen(file);
+	if (!r->impl) {
 		kfree(r);
 		return PANUTIERRNO_PLAINERR;
 	}
 
-	r->node = fs_file_node(r->file);
+	r->release = nullptr;
+	r->node = fs_file_node(r->impl);
 	r->base = base;
 	r->offset = offset;
 	r->npages = npages;
@@ -221,7 +236,7 @@ int filemap_map_shared(task_t* t, void* file, uint32_t base, uint32_t npages, ui
 				break;
 			}
 
-			rc = load_page(r->file, virt, off, flags, &page->frame);
+			rc = load_page(r->impl, virt, off, flags, &page->frame);
 			if (rc != 0) {
 				kfree(page);
 				break;
@@ -255,6 +270,35 @@ int filemap_map_shared(task_t* t, void* file, uint32_t base, uint32_t npages, ui
 
 	filemap_unlock();
 	return rc;
+}
+
+int filemap_map_device(task_t* t, const void* kbuf, uint32_t base, uint32_t npages, uint32_t flags, void (*release)(void* impl), void* impl) {
+	filemap_region_t* r = kmalloc(sizeof(*r) + npages * sizeof(shpage_t*), alignof(filemap_region_t));
+	if (!r) {
+		return PANUTIERRNO_NOMEM;
+	}
+
+	r->impl = impl;
+	r->release = release;
+	r->node = nullptr;
+	r->base = base;
+	r->offset = 0;
+	r->npages = npages;
+	r->live = npages;
+
+	for (uint32_t i = 0; i < npages; i++) {
+		uint32_t phys = memman_get_phys((uint32_t)kbuf + i * PAGE_SIZE);
+		if (!phys || memman_map(base + i * PAGE_SIZE, phys, flags | MEMMAN_SHARED) != 0) {
+			kfree(r);
+			return PANUTIERRNO_NOMEM;
+		}
+
+		r->pages[i] = &device_page;
+	}
+
+	r->next = t->maps;
+	t->maps = r;
+	return 0;
 }
 
 void filemap_unmap(task_t* t, uint32_t addr, uint32_t npages) {

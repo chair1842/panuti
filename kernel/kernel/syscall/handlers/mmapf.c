@@ -1,9 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-#include <kernel/handle/fs.h>
 #include <kernel/handle/handle.h>
 #include <kernel/mem/usr.h>
-#include <kernel/memman/filemap.h>
 #include <kernel/memman/layout.h>
 #include <kernel/memman/memman.h>
 #include <kernel/sched/sched.h>
@@ -47,7 +45,7 @@ int32_t syshandler_mmapf(uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
 		return PANUTIERRNO_BADFD;
 	}
 
-	if (h->ops != &fs_file_ops) {
+	if (!h->ops || !h->ops->mmap) {
 		return PANUTIERRNO_UNSUPPORTEDOP;
 	}
 
@@ -70,13 +68,7 @@ int32_t syshandler_mmapf(uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
 		return PANUTIERRNO_NOMEM;
 	}
 
-	int rc;
-	if (args.flag == MMAPF_SHARED) {
-		rc = filemap_map_shared(t, h->impl, base, npages, (uint32_t)args.offset, flags);
-	} else {
-		rc = filemap_map_private(h->impl, base, npages, (uint32_t)args.offset, flags);
-	}
-
+	int rc = h->ops->mmap(h->impl, base, npages, (uint32_t)args.offset, flags, args.flag);
 	if (rc != 0) {
 		memman_unmap_run_free(base, npages);
 		return rc;

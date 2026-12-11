@@ -139,7 +139,7 @@ int fb_init_buffer(void) {
 	kernel_fb.size = (size_t)size64;
 	kernel_fb.back = back;
 	kernel_fb.front = (uint8_t*)(FB_MAP_BASE + offset);
-	memset(kernel_fb.back, 0, kernel_fb.size);
+	memset(kernel_fb.back, 0, pages * PAGE_SIZE);
 	fb_flip_all();
 
 	klog(KLOG_INFO, "fb: backbuffer ready (%u bytes)\n", (uint32_t)kernel_fb.size);

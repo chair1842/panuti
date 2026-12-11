@@ -2,6 +2,8 @@
 
 #include <kernel/handle/fs.h>
 #include <kernel/handle/registry.h>
+#include <kernel/memman/filemap.h>
+#include <kernel/sched/sched.h>
 #include <kernel/memman/slab.h>
 #include <panuti/errno.h>
 #include <panuti/seek.h>
@@ -118,6 +120,14 @@ static int fs_file_resize(void* impl, uint64_t new_size) {
 	return PANUTIERRNO_UNSUPPORTEDOP;
 }
 
+static int fs_file_mmap(void* impl, uint32_t base, uint32_t npages, uint32_t offset, uint32_t flags, mmapf_flag_t type) {
+	if (type == MMAPF_SHARED) {
+		return filemap_map_shared(sched_current(), impl, base, npages, offset, flags);
+	}
+
+	return filemap_map_private(impl, base, npages, offset, flags);
+}
+
 const handle_ops_t fs_file_ops = {
 	.read = fs_file_read,
 	.write = fs_file_write,
@@ -126,6 +136,7 @@ const handle_ops_t fs_file_ops = {
 	.activate = fs_file_activate,
 	.ready = fs_file_rdy,
 	.close = fs_file_close,
+	.mmap = fs_file_mmap,
 };
 
 void* fs_open_file(void* fs_impl, const fs_ops_t* fs_ops, struct inode* node) {
