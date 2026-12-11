@@ -24,7 +24,7 @@ typedef struct dkr_candidate {
 
 static const dkr_candidate_t candidates[] = {
 	{"/dvc/ahci/0p1", "ext2"},
-	{"/dvc/ahci/0", "ext2"}
+	{"/dvc/ahci/0", "ext2"},
 	{"/dvc/ide/0p1", "ext2"},
 	{"/dvc/ide/0", "ext2"},
 	{"/dvc/cdrom/0", "isofs"},
