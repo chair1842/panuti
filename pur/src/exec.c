@@ -16,9 +16,7 @@
 #include <string.h>
 
 #define PUR_PATH "/dkr/usr/bin/"
-#define PUR_DEFAULT_IN "/tty/0/tty"
 #define PUR_BACKGROUND_IN "/dvc/null"
-#define PUR_DEFAULT_OUT "/tty/0/tty"
 #define PUR_PATH_MAX 128
 
 typedef struct {
@@ -363,9 +361,8 @@ int pur_builtin_help(void) {
 	printf("  cd      - change the current working directory\n\n");
 	printf("pipelines:\n");
 	printf("  cmd > cmd        - wire cmd's output into cmd's input\n");
-	printf("  cmd              - run cmd with %s\n", PUR_DEFAULT_IN);
-	printf("  (cmd ; cmd)      - run both, each with %s and %s\n", PUR_DEFAULT_IN,
-	       PUR_DEFAULT_OUT);
+	printf("  cmd              - run cmd with pur's own streams\n");
+	printf("  (cmd ; cmd)      - run both, each with pur's own streams\n");
 	printf("  (cmd > cmd ; cmd) - wire the pipeline into cmd\n\n");
 	printf("  '>' is left associative, and a command's output reaches every\n");
 	printf("  command downstream of it. quotes keep spaces and punctuation.\n\n");
@@ -388,8 +385,8 @@ int pur_builtin_help(void) {
 	printf("     lines starting with '#' are ignored\n\n");
 	printf("  run from inside pur, quote the statement, or the '>' belongs to\n");
 	printf("  the outer pur: pur -c \"in /cd/file > cat > more\"\n\n");
-	printf("unwired commands get %s in and %s out\n", PUR_DEFAULT_IN,
-	       PUR_DEFAULT_OUT);
+	printf("unwired commands inherit pur's own streams; background jobs read %s\n",
+	       PUR_BACKGROUND_IN);
 	return 0;
 }
 
@@ -520,21 +517,17 @@ static int open_default(const char* path, int* dest) {
 }
 
 static int wire_defaults(bool background) {
-	const char* default_in = background ? PUR_BACKGROUND_IN : PUR_DEFAULT_IN;
+	if (!background) {
+		return 0;
+	}
 
 	for (int i = 0; i < pur_nleaves; i++) {
 		if (in_count[i] == 0) {
-			if (open_default(default_in, &IN_FD(i, 0)) != 0) {
+			if (open_default(PUR_BACKGROUND_IN, &IN_FD(i, 0)) != 0) {
 				return -1;
 			}
+			
 			in_count[i] = 1;
-		}
-
-		if (out_count[i] == 0) {
-			if (open_default(PUR_DEFAULT_OUT, &OUT_FD(i, 0)) != 0) {
-				return -1;
-			}
-			out_count[i] = 1;
 		}
 	}
 
