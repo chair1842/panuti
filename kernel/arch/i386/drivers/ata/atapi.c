@@ -6,86 +6,70 @@
 #include "../../io.h"
 #include <kernel/ata/atapi.h>
 #include <kernel/block/block.h>
+#include <kernel/handle/registry.h>
 #include <kernel/klog.h>
 #include <string.h>
 
 #define ATAPI_SECTOR_SIZE 2048
 
 #define ATAPI_DMA_MAX_SECTORS 256
+#define ATAPI_MAX_CDROMS 128
 
 #define SCSI_READ_CAPACITY 0x25
 #define SCSI_READ10 0x28
 
-// each registered cdrom gets the next free number, no matter which
-// slot on which bus it squats in
-static int next_cdrom_number = 0;
-
-// the atapi secret sauce: shove a scsi command packet down the drive's throat
-// and hope the data pops out the other end. transfer_bytes tells the drive
-// how much data to shove back (a whole sector, or just an 8-byte read
-// capacity reply. size matters).
-//
-// pio-polling version: we wait for the drive to assert DRQ ourselves instead
-// of betting on irq timing. with irqs the data can land in the buffer one
-// transfer late (the drive raises intq for the packet phase too), which
-// scrambles which sector we actually read on the next go.
-static int ide_send_packet_locked(
-	ide_drive_t* drv,
-	const uint8_t cdb[12],
-	void* buf,
-	size_t transfer_bytes
-) {
+static int ide_send_packet_locked(ide_drive_t* drv, const uint8_t cdb[12], void* buf, size_t transfer_bytes) {
 	ide_channel_t* ch = drv->channel;
 
 	if (ide_poll(ch) < 0) {
 		return BLOCK_ERR_IO;
 	}
 
-	// features = 0, no interrupts we dont care
 	ide_write_reg(ch, ATA_REG_FEATURES, 0);
 
-	// byte count for the transfer, little-endian over two registers
 	uint16_t byte_count = (uint16_t)transfer_bytes;
 	ide_write_reg(ch, ATA_REG_LBA_MID, byte_count & 0xFF);
 	ide_write_reg(ch, ATA_REG_LBA_HI, byte_count >> 8);
 
-	// pick master or slave, then send the packet command
 	ide_write_reg(ch, ATA_REG_DRIVE_HEAD, drv->index ? ATA_HEAD_SLAVE : ATA_HEAD_MASTER);
 	ide_write_reg(ch, ATA_REG_COMMAND, ATA_CMD_PACKET);
 
-	// wait for the drive to accept the packet (drq set, bsy clear)
 	int status = ide_wait_drq(ch, IDE_TIMEOUT_TICKS);
 	if (status < 0) {
 		return BLOCK_ERR_IO;
 	}
 
 	if (status & ATA_SR_ERR) {
-		klog(KLOG_WARN, "atapi: PACKET aborted on 0x%x %s: %s\n",
-			 ch->io_base, drv->index ? "slave" : "master",
-			 ide_error_string(ide_read_reg(ch, ATA_REG_ERROR)));
+		klog(
+			KLOG_WARN,
+			"atapi: PACKET aborted on 0x%x %s: %s\n",
+			ch->io_base, drv->index ? "slave" : "master",
+			ide_error_string(ide_read_reg(ch, ATA_REG_ERROR))
+		);
+		
 		return BLOCK_ERR_IO;
 	}
 
-	// the cdb is 12 bytes = 6 words. outsw/insw are word-based.
 	outsw(ch->io_base + ATA_REG_DATA, cdb, 6);
 
-	// wait for the data to be ready for pio-out: bsy clear and drq set again
 	status = ide_wait_drq(ch, IDE_TIMEOUT_TICKS);
 	if (status < 0) {
 		return BLOCK_ERR_IO;
 	}
 
 	if (status & ATA_SR_ERR) {
-		klog(KLOG_WARN, "atapi: transfer failed on 0x%x %s: %s\n",
-			 ch->io_base, drv->index ? "slave" : "master",
-			 ide_error_string(ide_read_reg(ch, ATA_REG_ERROR)));
+		klog(
+			KLOG_WARN,
+			"atapi: transfer failed on 0x%x %s: %s\n",
+			ch->io_base, drv->index ? "slave" : "master",
+			ide_error_string(ide_read_reg(ch, ATA_REG_ERROR))
+		);
+		
 		return BLOCK_ERR_IO;
 	}
 
-	// bytes of data are words of nothing, delivered straight to your door
 	insw(ch->io_base + ATA_REG_DATA, buf, transfer_bytes / 2);
 
-	// let the drive finish the transfer before we send the next packet
 	if (ide_wait_ready(ch, IDE_TIMEOUT_TICKS) < 0) {
 		return BLOCK_ERR_IO;
 	}
@@ -324,6 +308,44 @@ static const block_ops_t atapi_ops = {
 	.count = atapi_count,
 };
 
+static void atapi_format_path(char* buf, size_t cap, int num) {
+	static const char prefix[] = "/dvc/cdrom/";
+	size_t plen = sizeof(prefix) - 1;
+	char digits[12];
+	int n = 0;
+
+	if (num == 0) {
+		digits[n++] = '0';
+	} else {
+		while (num > 0) {
+			digits[n++] = (char)('0' + num % 10);
+			num /= 10;
+		}
+	}
+
+	if (plen + (size_t)n + 1 > cap) {
+		buf[0] = '\0';
+		return;
+	}
+
+	memcpy(buf, prefix, plen);
+	for (int i = 0; i < n; i++) {
+		buf[plen + i] = digits[n - 1 - i];
+	}
+	buf[plen + n] = '\0';
+}
+
+static int atapi_free_slot(char* path, size_t cap) {
+	for (int num = 0; num < ATAPI_MAX_CDROMS; num++) {
+		atapi_format_path(path, cap, num);
+		if (path[0] != '\0' && !registry_find(path)) {
+			return num;
+		}
+	}
+
+	return -1;
+}
+
 static void atapi_attach(ide_drive_t* drv) {
 	uint16_t words[256];
 
@@ -342,19 +364,18 @@ static void atapi_attach(ide_drive_t* drv) {
 	atapi_read_capacity(drv, &sectors);
 	drv->block_count = sectors;
 
-	char path[16];
-	const char* prefix = "/dvc/cdrom/";
-	size_t plen = strlen(prefix);
-
-	// numbers never get reused; cdrom/0 is simply whoever shows up first
-	int num = next_cdrom_number++;
-	if (num > 9) {
-		klog(KLOG_WARN, "atapi: more than ten cdroms? really?\n");
+	char path[32];
+	if (atapi_free_slot(path, sizeof(path)) < 0) {
+		klog(
+			KLOG_WARN,
+			"atapi: no free cdrom slot for 0x%x %s\n",
+			drv->channel->io_base,
+			drv->index ? "slave" : "master"
+		);
+		
+		return;
 	}
 
-	memcpy(path, prefix, plen + 1);
-	path[plen] = '0' + num;
-	path[plen + 1] = '\0';
 	block_register(path, &atapi_ops, drv, ATAPI_SECTOR_SIZE, sectors);
 	klog(KLOG_INFO, "atapi: %s registered (%u sectors, dma=%s)\n", path, sectors, drv->dma_ok ? "yes" : "no");
 }
