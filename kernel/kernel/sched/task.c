@@ -269,6 +269,11 @@ static int user_stack_setup(addr_space_t as, user_stack_t* out) {
 
 	memman_map_in_run(as, base, phys, TASK_USER_STACK_PAGES, MEMMAN_PRESENT | MEMMAN_RW | MEMMAN_USER);
 
+	uint32_t lazy_pages = TASK_USER_STACK_MAX_PAGES - TASK_USER_STACK_PAGES;
+	if (memman_reserve_run_in(as, base - lazy_pages * PAGE_SIZE, lazy_pages, MEMMAN_RW | MEMMAN_USER) != 0) {
+		return -1;
+	}
+
 	for (uint32_t i = 0; i < TASK_USER_STACK_PAGES; i++) {
 		out->pages[TASK_USER_STACK_PAGES - 1 - i] = phys[i];
 	}
@@ -1005,7 +1010,7 @@ int task_get_info(pid_t pid, task_info_t* out) {
 		if (t->addr_space) {
 			memman_usage_t usage;
 			memman_get_addr_space_usage(t->addr_space, &usage);
-			out->vm_pages = usage.rss_pages;
+			out->vm_pages = usage.vm_pages;
 			out->rss_pages = usage.rss_pages;
 			out->pt_pages = usage.pt_pages;
 		} else {

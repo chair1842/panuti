@@ -17,6 +17,7 @@
 #define PAGE_PRESENT 0x1
 #define PAGE_RW 0x2
 #define PAGE_USER 0x4
+#define PAGE_LAZY 0x200
 
 extern uint32_t boot_page_dir[1024];
 extern uint32_t boot_page_table[1024];
@@ -193,6 +194,7 @@ void vmm_get_user_usage(void* addr_space, vmm_usage_t* out) {
 
 	out->rss_pages = 0;
 	out->pt_pages = 0;
+	out->vm_pages = 0;
 
 	uint32_t dir_phys = (uint32_t)addr_space;
 	if (!dir_phys) {
@@ -218,6 +220,10 @@ void vmm_get_user_usage(void* addr_space, vmm_usage_t* out) {
 
 		uint32_t* table = pte_get_table(i);
 		for (uint32_t j = 0; j < PAGE_DIR_ENTRIES; j++) {
+			if (table[j]) {
+				out->vm_pages++;
+			}
+			
 			if (table[j] & PAGE_PRESENT) {
 				out->rss_pages++;
 			}
@@ -300,62 +306,108 @@ void* vmm_create_page_dir(void) {
 	return (void*)page_dir_phys;
 }
 
-/* Zero one physical frame out of band, then leave it unmapped.
- *
- * The frame has to be cleared through a scratch mapping rather than through its
- * eventual home: a PROT_NONE page is installed read-only even for the kernel,
- * since the x86 R/W bit gates supervisor access too, so there would be no way to
- * zero it in place after mapping. PAGE_DIR_TEMP_MAP is the same scratch page
- * vmm_create_page_dir() uses -- it sits above the vmalloc heap, so nothing else
- * can be living there. */
-static void vmm_zero_frame(uint32_t phys) {
-	vmm_map(PAGE_DIR_TEMP_MAP, phys, PAGE_RW);
-	/* PAGE_DIR_TEMP_MAP's PDE (770) is not pre-created by vmm_init(), so the
-	 * map above may itself have had to lazily allocate a page table. If that
-	 * failed under memory pressure, memset would fault on an unmapped address
-	 * and panic the kernel, so confirm the scratch mapping before writing. A
-	 * frame left unzeroed here is never installed, because the map at its real
-	 * home fails for the same reason and the run is rolled back. */
-	if (vmm_get_phys(PAGE_DIR_TEMP_MAP) == phys) {
-		memset((void*)PAGE_DIR_TEMP_MAP, 0, PAGE_SIZE);
+static uint32_t* vmm_table_for(uint32_t virt, uint32_t flags) {
+	uint32_t pde_i = virt >> 22;
+	uint32_t* page_dir = current_page_dir();
+	uint32_t* table = pte_get_table(pde_i);
+
+	if (!(page_dir[pde_i] & PAGE_PRESENT)) {
+		uint32_t pgtable_phys = pmm_allocp();
+		if (pgtable_phys == 0) {
+			return nullptr;
+		}
+
+		page_dir[pde_i] = pgtable_phys | PAGE_PRESENT | PAGE_RW | (flags & PAGE_USER);
+		__asm__ __volatile__("invlpg (%0)" :: "r"(table) : "memory");
+		memset(table, 0, PAGE_SIZE);
+	} else if (flags & PAGE_USER) {
+		page_dir[pde_i] |= PAGE_USER;
 	}
-	vmm_unmap(PAGE_DIR_TEMP_MAP);
+
+	return table;
 }
 
-int vmm_map_zeroed_run(uint32_t virt, const uint32_t* phys, uint32_t count, uint32_t flags) {
-	if (count == 0) {
-		return 0;
-	}
-	if (!phys) {
-		return -1;
-	}
-
-	/* pmm_allocp() is an unsynchronized read-modify-write on a shared bitmap and
-	 * the kernel is preemptive, and the lazily allocated page tables inside
-	 * vmm_map() come from the same allocator, so the whole run goes under one
-	 * irq mask. This also collapses the per-page invlpg into a single batch. */
+int vmm_reserve_run(uint32_t virt, uint32_t count, uint32_t flags) {
 	uint32_t saved_flags = irq_save_disable();
 
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t v = virt + i * PAGE_SIZE;
-		vmm_zero_frame(phys[i]);
-		vmm_map(v, phys[i], flags);
-
-		/* vmm_map() reports failure by doing nothing when it cannot allocate a
-		 * page table, so confirm the install actually landed. Checking this is
-		 * the difference between a caller that gets NOMEM and a caller that gets
-		 * an address that faults on first touch. */
-		if (vmm_get_phys(v) != phys[i]) {
-			for (uint32_t j = 0; j < count; j++) {
-				vmm_unmap(virt + j * PAGE_SIZE);
+		uint32_t* table = vmm_table_for(v, flags);
+		if (!table) {
+			for (uint32_t j = 0; j < i; j++) {
+				uint32_t u = virt + j * PAGE_SIZE;
+				if (vmm_get_phys(u) == 0) {
+					vmm_unmap(u);
+				}
 			}
+			
 			irq_restore(saved_flags);
 			return -1;
+		}
+
+		uint32_t pte_i = (v >> 12) & 0x3FF;
+		if (!(table[pte_i] & PAGE_PRESENT)) {
+			table[pte_i] = PAGE_LAZY | (flags & (PAGE_RW | PAGE_USER));
 		}
 	}
 
 	irq_restore(saved_flags);
 	return 0;
+}
+
+int vmm_reserve_run_in(void* addr_space, uint32_t virt, uint32_t count, uint32_t flags) {
+	uint32_t target_cr3 = (uint32_t)addr_space;
+	if (!target_cr3) {
+		return -1;
+	}
+
+	uint32_t saved_flags = irq_save_disable();
+	uint32_t saved_cr3 = read_cr3();
+
+	if (target_cr3 != saved_cr3) {
+		write_cr3(target_cr3);
+	}
+	
+	int rc = vmm_reserve_run(virt, count, flags);
+	if (target_cr3 != saved_cr3) {
+		write_cr3(saved_cr3);
+	}
+
+	irq_restore(saved_flags);
+	return rc;
+}
+
+int vmm_fault_in(uint32_t virt) {
+	uint32_t pde_i = virt >> 22;
+	uint32_t pte_i = (virt >> 12) & 0x3FF;
+	uint32_t page = virt & ~(uint32_t)(PAGE_SIZE - 1);
+
+	uint32_t saved_flags = irq_save_disable();
+	int rc = VMM_FAULT_BAD;
+
+	if (current_page_dir()[pde_i] & PAGE_PRESENT) {
+		uint32_t* table = pte_get_table(pde_i);
+		uint32_t pte = table[pte_i];
+
+		if (pte & PAGE_PRESENT) {
+			rc = VMM_FAULT_OK;
+		} else if ((pte & PAGE_LAZY) && (pte & PAGE_USER)) {
+			uint32_t frame = pmm_allocp();
+			if (frame == 0) {
+				rc = VMM_FAULT_NOMEM;
+			} else {
+				table[pte_i] = frame | PAGE_PRESENT | PAGE_RW;
+				__asm__ __volatile__("invlpg (%0)" :: "r"(page) : "memory");
+				memset((void*)page, 0, PAGE_SIZE);
+				table[pte_i] = frame | PAGE_PRESENT | (pte & (PAGE_RW | PAGE_USER));
+				__asm__ __volatile__("invlpg (%0)" :: "r"(page) : "memory");
+				rc = VMM_FAULT_OK;
+			}
+		}
+	}
+
+	irq_restore(saved_flags);
+	return rc;
 }
 
 /* Walk [begin, end) one page at a time looking for the first run of `count`
@@ -382,7 +434,7 @@ static uint32_t vmm_scan_free(uint32_t begin, uint32_t end, uint32_t count) {
 		uint32_t pte_hi = (pde_i == end_pde) ? end_pte : PAGE_DIR_ENTRIES;
 
 		for (uint32_t pte_i = pte_lo; pte_i < pte_hi; pte_i++) {
-			if (table && (table[pte_i] & PAGE_PRESENT)) {
+			if (table && table[pte_i]) {
 				run_len = 0;
 				continue;
 			}
@@ -428,14 +480,9 @@ int vmm_unmap_run_free(uint32_t virt, uint32_t count) {
 
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t v = virt + i * PAGE_SIZE;
-		/* vmm_unmap() does not free the frame, and a page that is already
-		 * unmapped reports 0 here, which is what makes gaps in the range
-		 * harmless. pmm_freep() would corrupt the bitmap given frame 0. */
 		uint32_t frame = vmm_get_phys(v);
-		if (frame != 0) {
-			vmm_unmap(v);
-			pmm_freep(frame);
-		}
+		vmm_unmap(v);
+		pmm_freep(frame);
 	}
 
 	irq_restore(saved_flags);

@@ -66,6 +66,7 @@ void memman_get_addr_space_usage(addr_space_t addr_space, memman_usage_t* out) {
 	vmm_get_user_usage(addr_space, &usage);
 	out->rss_pages = usage.rss_pages;
 	out->pt_pages = usage.pt_pages;
+	out->vm_pages = usage.vm_pages;
 }
 
 void* memman_create_addr_space(void) {
@@ -76,8 +77,16 @@ void memman_destroy_addr_space(addr_space_t addr_space) {
 	vmm_destroy_page_dir(addr_space);
 }
 
-int memman_map_zeroed_run(uint32_t virt, const uint32_t* phys, uint32_t count, uint32_t flags) {
-	return vmm_map_zeroed_run(virt, phys, count, flags);
+int memman_reserve_run(uint32_t virt, uint32_t count, uint32_t flags) {
+	return vmm_reserve_run(virt, count, flags);
+}
+
+int memman_reserve_run_in(addr_space_t addr_space, uint32_t virt, uint32_t count, uint32_t flags) {
+	return vmm_reserve_run_in(addr_space, virt, count, flags);
+}
+
+int memman_fault_in(uint32_t virt) {
+	return vmm_fault_in(virt);
 }
 
 uint32_t memman_find_free_run(uint32_t hint, uint32_t count) {
