@@ -14,7 +14,7 @@ a unix-inspired hobbyist OS
 - Multiple arbitrary standard streams
 - Unix-inspired and some rethinking of how Unix does stuff
 - Framebuffer graphics, PC Speaker, Serial UART supported
-- PATA and CD-ROM support (with DMA (blazingly fast 🔥🔥⚡⚡🚀🚀 /j))
+- IDE, SATA/AHCI, and CD-ROMs supported
 - Shutdown and reboot using ACPI
 - ISO9660 and Ext2 filesystems
 - Has it's very own coreutils, vi/vim clone, and shell
@@ -39,7 +39,7 @@ so moral of the story is to not mount at foot.
 - ~~framebuffer console~~
 - realtek RTL8139 driver
 - internet (so fucking vague)
-- SATA + AHCI
+- ~~SATA/AHCI~~
 
 i hope i get more shit to work on other than these. like side studs or something.
 
