@@ -365,7 +365,7 @@ uacpi_status uacpi_kernel_uninstall_interrupt_handler(
 	acpi_irq_slots[irq].installed = false;
 	acpi_irq_slots[irq].handler = UACPI_NULL;
 	acpi_irq_slots[irq].ctx = UACPI_NULL;
-	register_handler((uint8_t)(32 + irq), NULL);
+	unregister_handler((uint8_t)(32 + irq), acpi_irq_dispatch);
 	irq_restore(flags);
 
 	return UACPI_STATUS_OK;

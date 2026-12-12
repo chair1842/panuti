@@ -9,6 +9,10 @@
 #include <kernel/memman/memman.h>
 #include <kernel/memman/vmalloc.h>
 #include <string.h>
+#include <kernel/irq.h>
+#include <kernel/sched/sched.h>
+#include <kernel/sched/wait.h>
+#include "../../intpt/handlers/main.h"
 
 #define RTL8139_PCI_REG_COMMAND 0x04
 #define RTL8139_PCI_REG_BAR0 0x10
@@ -39,6 +43,17 @@
 
 #define RTL8139_RX_STATUS_OK 0x0001
 
+#define RTL8139_ISR_ROK 0x0001
+#define RTL8139_ISR_RER 0x0002
+#define RTL8139_ISR_TOK 0x0004
+#define RTL8139_ISR_TER 0x0008
+#define RTL8139_ISR_ROV 0x0010
+#define RTL8139_ISR_FOV 0x0040
+
+#define RTL8139_ISR_RX_MASK (RTL8139_ISR_ROK | RTL8139_ISR_RER | RTL8139_ISR_ROV | RTL8139_ISR_FOV)
+#define RTL8139_ISR_TX_MASK (RTL8139_ISR_TOK | RTL8139_ISR_TER)
+#define RTL8139_IMR_MASK (RTL8139_ISR_RX_MASK | RTL8139_ISR_TX_MASK)
+
 #define RTL8139_RX_BUF_LEN 8192u
 #define RTL8139_RX_BUF_PAD 16u
 #define RTL8139_RX_WRAP_PAD 2048u
@@ -63,6 +78,11 @@ typedef struct rtl8139 {
 	uint8_t mac[6];
 	bool present;
 
+	uint8_t irq_line;
+	uint8_t irq_vector;
+	bool irq_enabled;
+	wait_queue_t rx_waiters;
+
 	uint8_t* rx_buf;
 	uint32_t rx_buf_phys;
 	uint32_t rx_offset;
@@ -74,6 +94,9 @@ typedef struct rtl8139 {
 } rtl8139_t;
 
 static rtl8139_t rtl8139;
+
+static void rtl8139_rx_reset(void);
+static void rtl8139_irq_handler(registers_t* regs);
 
 static void rtl8139_read_mac(void) {
 	for (unsigned i = 0; i < sizeof(rtl8139.mac); i++) {
@@ -254,12 +277,14 @@ static void rtl8139_hw_start(void) {
 
 	outl(rtl8139.io_base + RTL8139_REG_RX_MISSED, 0);
 
-	outw(rtl8139.io_base + RTL8139_REG_IMR, 0);
 	outw(rtl8139.io_base + RTL8139_REG_ISR, 0xFFFF);
+	outw(rtl8139.io_base + RTL8139_REG_IMR, 0);
 
 	outw(rtl8139.io_base + RTL8139_REG_CAPR, 0xFFF0);
 
 	outb(rtl8139.io_base + RTL8139_REG_CR, RTL8139_CR_RE | RTL8139_CR_TE);
+
+	outw(rtl8139.io_base + RTL8139_REG_IMR, rtl8139.irq_enabled ? RTL8139_IMR_MASK : 0);
 }
 
 bool rtl8139_init(void) {
@@ -268,6 +293,10 @@ bool rtl8139_init(void) {
 	rtl8139.present = false;
 	rtl8139.rx_buf = nullptr;
 	rtl8139.tx_buf = nullptr;
+	rtl8139.irq_line = 0;
+	rtl8139.irq_vector = 0;
+	rtl8139.irq_enabled = false;
+	wait_queue_init(&rtl8139.rx_waiters);
 
 	if (!pci_find_device(RTL8139_VENDOR_ID, RTL8139_DEVICE_ID, &dev)) {
 		klog(KLOG_WARN, "rtl8139: no RTL8139 found\n");
@@ -308,6 +337,14 @@ bool rtl8139_init(void) {
 		return false;
 	}
 
+	rtl8139.irq_line = dev.irq_line;
+
+	if (rtl8139.irq_line > 0 && rtl8139.irq_line < 16) {
+		rtl8139.irq_vector = (uint8_t)(32 + rtl8139.irq_line);
+		register_handler(rtl8139.irq_vector, rtl8139_irq_handler);
+		rtl8139.irq_enabled = true;
+	}
+
 	rtl8139_hw_start();
 	rtl8139.present = true;
 
@@ -319,6 +356,12 @@ bool rtl8139_init(void) {
 		rtl8139.mac[0], rtl8139.mac[1], rtl8139.mac[2],
 		rtl8139.mac[3], rtl8139.mac[4], rtl8139.mac[5]
 	);
+
+	if (rtl8139.irq_enabled) {
+		klog(KLOG_INFO, "rtl8139: using IRQ %u (vector %u)\n", rtl8139.irq_line, rtl8139.irq_vector);
+	} else {
+		klog(KLOG_WARN, "rtl8139: no usable PCI IRQ (line %u), polling only\n", rtl8139.irq_line);
+	}
 
 	return true;
 }
@@ -333,6 +376,14 @@ const uint8_t* rtl8139_mac(void) {
 
 uint16_t rtl8139_io_base(void) {
 	return rtl8139.io_base;
+}
+
+uint8_t rtl8139_irq_line(void) {
+	return rtl8139.irq_line;
+}
+
+wait_queue_t* rtl8139_rx_waitq(void) {
+	return &rtl8139.rx_waiters;
 }
 
 static bool rtl8139_tx_wait(uint32_t slot) {
@@ -402,6 +453,34 @@ static void rtl8139_rx_reset(void) {
 	outw(rtl8139.io_base + RTL8139_REG_ISR, 0xFFFF);
 
 	outb(rtl8139.io_base + RTL8139_REG_CR, (cr & ~RTL8139_CR_RE) | RTL8139_CR_RE | RTL8139_CR_TE);
+}
+
+static void rtl8139_irq_handler(registers_t* regs) {
+	(void)regs;
+
+	uint16_t status = inw(rtl8139.io_base + RTL8139_REG_ISR);
+
+	if (status == 0) {
+		return;
+	}
+
+	outw(rtl8139.io_base + RTL8139_REG_ISR, status);
+
+	if (status & (RTL8139_ISR_RER | RTL8139_ISR_ROV | RTL8139_ISR_FOV)) {
+		klog(KLOG_WARN, "rtl8139: receive error (ISR 0x%04x), resetting receiver\n", status);
+		rtl8139_rx_reset();
+	}
+
+	if (status & RTL8139_ISR_TER) {
+		klog(KLOG_WARN, "rtl8139: transmit error (ISR 0x%04x)\n", status);
+	}
+
+	if (status & RTL8139_ISR_RX_MASK) {
+		if (rtl8139.rx_waiters.head) {
+			wait_queue_wake_all(&rtl8139.rx_waiters);
+			sched_schedule();
+		}
+	}
 }
 
 int rtl8139_receive(void* frame, uint16_t capacity) {
