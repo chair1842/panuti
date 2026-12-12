@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <panuti/handle.h>
+#include <panuti/mmap.h>
 #include <panuti/stat.h>
 #include <panuti/stream.h>
 #include <panuti/syscall/syscallsf.h>
@@ -47,7 +48,8 @@ static int fb_pitch;
 static int fb_pos[3];
 static int fb_size[3];
 static unsigned char* fb_prev;
-static unsigned char* fb_band;
+static unsigned char* fb_map;
+static size_t fb_map_len;
 
 static const char HELP[] =
 	"conway - Conway's Game of Life\n\n"
@@ -395,6 +397,10 @@ static int fb_setup(void) {
 		return -1;
 	}
 
+	if ((uint64_t)pitch * (uint64_t)h > MMAPAN_MAX) {
+		return -1;
+	}
+
 	fb_w = w;
 	fb_h = h;
 	fb_pitch = pitch;
@@ -418,6 +424,12 @@ static uint32_t fb_pack(uint32_t rgb) {
 }
 
 static void fb_end(void) {
+	if (fb_map) {
+		munmap(fb_map, fb_map_len);
+		fb_map = NULL;
+		fb_map_len = 0;
+	}
+
 	if (flip_fd >= 0) {
 		handle_close(flip_fd);
 		flip_fd = -1;
@@ -429,17 +441,14 @@ static void fb_end(void) {
 	}
 
 	free(fb_prev);
-	free(fb_band);
 	fb_prev = NULL;
-	fb_band = NULL;
 }
 
 static int fb_begin(void) {
-	size_t band_bytes = (size_t)cell_px * (size_t)fb_pitch;
+	size_t map_len = (size_t)fb_pitch * (size_t)fb_h;
 
 	fb_prev = calloc(board_cells, 1);
-	fb_band = calloc(band_bytes, 1);
-	if (!fb_prev || !fb_band) {
+	if (!fb_prev) {
 		fb_end();
 		return -1;
 	}
@@ -450,29 +459,34 @@ static int fb_begin(void) {
 		return -1;
 	}
 
+	mmap_fd_t args = {
+		.flag = MMAPF_SHARED,
+		.fd = fb_fd,
+		.offset = 0,
+	};
+
+	int32_t addr = mmapf(map_len, MMAPAN_PROT_READ | MMAPAN_PROT_WRITE, NULL, &args);
+	if (addr < 0) {
+		fb_end();
+		return -1;
+	}
+
+	fb_map = (unsigned char*)(uintptr_t)addr;
+	fb_map_len = map_len;
+
 	flip_fd = handle_open("/dvc/fb/flip");
 	if (flip_fd < 0) {
 		fb_end();
 		return -1;
 	}
 
-	for (int y = 0; y < fb_h; y += cell_px) {
-		int rows = fb_h - y < cell_px ? fb_h - y : cell_px;
-
-		if (!write_all(fb_fd, (const char*)fb_band, (size_t)rows * (size_t)fb_pitch)) {
-			fb_end();
-			return -1;
-		}
-	}
-
+	memset(fb_map, 0, map_len);
 	activate(flip_fd);
 	return 0;
 }
 
 static void render_fb(void) {
 	uint32_t alive = fb_pack(PX_ALIVE);
-
-	uint32_t* line = (uint32_t*)fb_band;
 
 	for (int by = 0; by < board_h; by++) {
 		const unsigned char* row = cur + (size_t)by * (size_t)board_w;
@@ -482,24 +496,20 @@ static void render_fb(void) {
 			continue;
 		}
 
+		int y = by * cell_px;
+		uint32_t* line = (uint32_t*)(fb_map + (size_t)y * (size_t)fb_pitch);
+
 		for (int x = 0; x < board_w; x++) {
 			for (int px = 0; px < cell_px; px++) {
 				line[x * cell_px + px] = row[x] ? alive : 0;
 			}
 		}
 
-		for (int r = 1; r < cell_px; r++) {
-			memcpy(fb_band + (size_t)r * (size_t)fb_pitch, fb_band, (size_t)fb_pitch);
+		for (int r = 1; r < cell_px && y + r < fb_h; r++) {
+			memcpy(fb_map + (size_t)(y + r) * (size_t)fb_pitch, line, (size_t)fb_pitch);
 		}
 
-		off_t off = (off_t)by * (off_t)cell_px * (off_t)fb_pitch;
-		if (handle_seek(fb_fd, off, SEEK_SET) < 0) {
-			continue;
-		}
-
-		if (write_all(fb_fd, (const char*)fb_band, (size_t)cell_px * (size_t)fb_pitch)) {
-			memcpy(seen, row, (size_t)board_w);
-		}
+		memcpy(seen, row, (size_t)board_w);
 	}
 
 	activate(flip_fd);
