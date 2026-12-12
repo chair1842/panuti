@@ -15,8 +15,8 @@ typedef struct nic {
 	void* priv;
 	wait_queue_t* rx_waitq;
 
-	int (*send)(nic_t* nic, const void* frame, size_t length);
-	int (*recv)(nic_t* nic, void* frame, size_t capacity);
+	int (*send)(struct nic* nic, const void* frame, size_t length);
+	int (*recv)(struct nic* nic, void* frame, size_t capacity);
 } nic_t;
 
 int nic_register(nic_t* nic);
