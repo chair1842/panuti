@@ -5,6 +5,10 @@
 #include <kernel/pci.h>
 #include <kernel/rtl8139.h>
 #include <kernel/timer.h>
+#include <kernel/memman/layout.h>
+#include <kernel/memman/memman.h>
+#include <kernel/memman/vmalloc.h>
+#include <string.h>
 
 #define RTL8139_PCI_REG_COMMAND 0x04
 #define RTL8139_PCI_REG_BAR0 0x10
@@ -13,11 +17,44 @@
 #define RTL8139_PCI_CMD_BUS_MASTER 0x0004
 
 #define RTL8139_REG_IDR0 0x00
+#define RTL8139_REG_TSD0 0x10
+#define RTL8139_REG_TSAD0 0x20
+#define RTL8139_REG_RBSTART 0x30
 #define RTL8139_REG_CR 0x37
+#define RTL8139_REG_CAPR 0x38
+#define RTL8139_REG_IMR 0x3C
+#define RTL8139_REG_ISR 0x3E
+#define RTL8139_REG_TCR 0x40
+#define RTL8139_REG_RCR 0x44
+#define RTL8139_REG_RX_MISSED 0x4C
 #define RTL8139_REG_CONFIG1 0x52
 
+#define RTL8139_CR_BUFE 0x01
+#define RTL8139_CR_TE 0x04
+#define RTL8139_CR_RE 0x08
 #define RTL8139_CR_RST 0x10
+
+#define RTL8139_TSD_OK 0x8000
+#define RTL8139_TSD_HOST_OWNS 0x2000
+
+#define RTL8139_RX_STATUS_OK 0x0001
+
+#define RTL8139_RX_BUF_LEN 8192u
+#define RTL8139_RX_BUF_PAD 16u
+#define RTL8139_RX_WRAP_PAD 2048u
+#define RTL8139_RX_BUF_TOTAL (RTL8139_RX_BUF_LEN + RTL8139_RX_BUF_PAD + RTL8139_RX_WRAP_PAD)
+#define RTL8139_RX_PAGES ((RTL8139_RX_BUF_TOTAL + PAGE_SIZE - 1u) / PAGE_SIZE)
+
+#define RTL8139_TX_SLOTS 4u
+#define RTL8139_TX_BUF_LEN 2048u
+#define RTL8139_TX_PAGES ((RTL8139_TX_SLOTS * RTL8139_TX_BUF_LEN + PAGE_SIZE - 1u) / PAGE_SIZE)
+#define RTL8139_MIN_FRAME 60u
+
+#define RTL8139_RCR_CONFIG (0x0000000Eu | (1u << 7) | (7u << 13) | (7u << 8))
+#define RTL8139_TCR_CONFIG ((3u << 24) | (6u << 8) | (8u << 4))
+
 #define RTL8139_RESET_TIMEOUT_TICKS 100
+#define RTL8139_TX_TIMEOUT_TICKS 100
 
 #define RTL8139_IO_BAR_MASK 0xFFFCu
 
@@ -25,6 +62,15 @@ typedef struct rtl8139 {
 	uint16_t io_base;
 	uint8_t mac[6];
 	bool present;
+
+	uint8_t* rx_buf;
+	uint32_t rx_buf_phys;
+	uint32_t rx_offset;
+
+	uint8_t* tx_buf;
+	uint32_t tx_buf_phys;
+	bool tx_used[RTL8139_TX_SLOTS];
+	uint8_t tx_next;
 } rtl8139_t;
 
 static rtl8139_t rtl8139;
@@ -53,10 +99,175 @@ static bool rtl8139_reset(void) {
 	return true;
 }
 
+static bool rtl8139_alloc_dma(uint32_t npages, uint8_t** virt_out, uint32_t* phys_out) {
+	uint8_t* virt = vmalloc_pages(npages);
+
+	if (!virt) {
+		return false;
+	}
+
+	uint32_t first = memman_get_phys((uint32_t)virt);
+	bool contiguous = first != 0;
+
+	for (uint32_t i = 1; i < npages && contiguous; i++) {
+		if (memman_get_phys((uint32_t)virt + i * PAGE_SIZE) != first + i * PAGE_SIZE) {
+			contiguous = false;
+		}
+	}
+
+	if (contiguous) {
+		*virt_out = virt;
+		*phys_out = first;
+		return true;
+	}
+
+	vmalloc_free_pages(virt, npages);
+
+	enum {
+		SCAN_MAX = 64
+	};
+	
+	uint32_t frames[SCAN_MAX];
+	uint32_t nframes = 0;
+	uint32_t run_start = 0;
+	uint32_t run_len = 0;
+	uint32_t run_index = 0;
+	bool found = false;
+
+	uint32_t scan = npages + 32;
+	if (scan > SCAN_MAX) {
+		scan = SCAN_MAX;
+	}
+
+	for (uint32_t i = 0; i < scan; i++) {
+		uint32_t phys = memman_alloc_frame();
+
+		if (phys == 0) {
+			break;
+		}
+
+		frames[nframes] = phys;
+
+		if (run_len > 0 && phys == run_start + run_len * PAGE_SIZE) {
+			run_len++;
+		} else {
+			run_start = phys;
+			run_len = 1;
+			run_index = nframes;
+		}
+
+		nframes++;
+
+		if (run_len == npages) {
+			found = true;
+			break;
+		}
+	}
+
+	if (!found) {
+		for (uint32_t i = 0; i < nframes; i++) {
+			memman_free_frame(frames[i]);
+		}
+
+		return false;
+	}
+
+	for (uint32_t i = 0; i < nframes; i++) {
+		if (i < run_index || i >= run_index + npages) {
+			memman_free_frame(frames[i]);
+		}
+	}
+
+	virt = vmalloc_pages(npages);
+
+	if (!virt) {
+		for (uint32_t i = 0; i < npages; i++) {
+			memman_free_frame(frames[run_index + i]);
+		}
+
+		return false;
+	}
+
+	for (uint32_t i = 0; i < npages; i++) {
+		uint32_t old = memman_get_phys((uint32_t)virt + i * PAGE_SIZE);
+
+		memman_unmap((uint32_t)virt + i * PAGE_SIZE);
+
+		if (old != 0) {
+			memman_free_frame(old);
+		}
+
+		if (memman_map((uint32_t)virt + i * PAGE_SIZE, frames[run_index + i], MEMMAN_PRESENT | MEMMAN_RW) != 0) {
+			for (uint32_t j = 0; j < i; j++) {
+				memman_unmap((uint32_t)virt + j * PAGE_SIZE);
+				memman_free_frame(frames[run_index + j]);
+			}
+
+			for (uint32_t j = i; j < npages; j++) {
+				memman_free_frame(frames[run_index + j]);
+			}
+
+			return false;
+		}
+	}
+
+	*virt_out = virt;
+	*phys_out = frames[run_index];
+
+	return true;
+}
+
+static bool rtl8139_alloc_buffers(void) {
+	if (!rtl8139_alloc_dma(RTL8139_RX_PAGES, &rtl8139.rx_buf, &rtl8139.rx_buf_phys)) {
+		klog(KLOG_WARN, "rtl8139: failed to allocate receive buffer\n");
+		return false;
+	}
+
+	if (!rtl8139_alloc_dma(RTL8139_TX_PAGES, &rtl8139.tx_buf, &rtl8139.tx_buf_phys)) {
+		klog(KLOG_WARN, "rtl8139: failed to allocate transmit buffers\n");
+		vmalloc_free_pages(rtl8139.rx_buf, RTL8139_RX_PAGES);
+		rtl8139.rx_buf = nullptr;
+		return false;
+	}
+
+	memset(rtl8139.rx_buf, 0, RTL8139_RX_PAGES * PAGE_SIZE);
+	memset(rtl8139.tx_buf, 0, RTL8139_TX_PAGES * PAGE_SIZE);
+
+	return true;
+}
+
+static void rtl8139_hw_start(void) {
+	outl(rtl8139.io_base + RTL8139_REG_RBSTART, rtl8139.rx_buf_phys);
+
+	outb(rtl8139.io_base + RTL8139_REG_CR, RTL8139_CR_RE | RTL8139_CR_TE);
+
+	outl(rtl8139.io_base + RTL8139_REG_RCR, RTL8139_RCR_CONFIG);
+	outl(rtl8139.io_base + RTL8139_REG_TCR, RTL8139_TCR_CONFIG);
+
+	for (uint32_t i = 0; i < RTL8139_TX_SLOTS; i++) {
+		outl(rtl8139.io_base + RTL8139_REG_TSAD0 + i * 4, rtl8139.tx_buf_phys + i * RTL8139_TX_BUF_LEN);
+		rtl8139.tx_used[i] = false;
+	}
+
+	rtl8139.tx_next = 0;
+	rtl8139.rx_offset = 0;
+
+	outl(rtl8139.io_base + RTL8139_REG_RX_MISSED, 0);
+
+	outw(rtl8139.io_base + RTL8139_REG_IMR, 0);
+	outw(rtl8139.io_base + RTL8139_REG_ISR, 0xFFFF);
+
+	outw(rtl8139.io_base + RTL8139_REG_CAPR, 0xFFF0);
+
+	outb(rtl8139.io_base + RTL8139_REG_CR, RTL8139_CR_RE | RTL8139_CR_TE);
+}
+
 bool rtl8139_init(void) {
 	pci_device_info_t dev;
 
 	rtl8139.present = false;
+	rtl8139.rx_buf = nullptr;
+	rtl8139.tx_buf = nullptr;
 
 	if (!pci_find_device(RTL8139_VENDOR_ID, RTL8139_DEVICE_ID, &dev)) {
 		klog(KLOG_WARN, "rtl8139: no RTL8139 found\n");
@@ -92,6 +303,12 @@ bool rtl8139_init(void) {
 	}
 
 	rtl8139_read_mac();
+
+	if (!rtl8139_alloc_buffers()) {
+		return false;
+	}
+
+	rtl8139_hw_start();
 	rtl8139.present = true;
 
 	klog(
@@ -117,3 +334,158 @@ const uint8_t* rtl8139_mac(void) {
 uint16_t rtl8139_io_base(void) {
 	return rtl8139.io_base;
 }
+
+static bool rtl8139_tx_wait(uint32_t slot) {
+	uint64_t started = timer_get_ticks();
+
+	for (;;) {
+		uint32_t status = inl(rtl8139.io_base + RTL8139_REG_TSD0 + slot * 4);
+		if (status & RTL8139_TSD_HOST_OWNS) {
+			if (!(status & RTL8139_TSD_OK)) {
+				klog(
+					KLOG_WARN,
+					"rtl8139: transmit slot %u finished with status 0x%08x\n",
+					slot, status
+				);
+			}
+
+			return true;
+		}
+
+		if (timer_get_ticks() - started > RTL8139_TX_TIMEOUT_TICKS) {
+			klog(KLOG_WARN, "rtl8139: transmit slot %u timed out (status 0x%08x)\n", slot, status);
+			return false;
+		}
+
+		iowait();
+	}
+}
+
+bool rtl8139_send(const void* frame, uint16_t length) {
+	if (!rtl8139.present || !frame || length == 0 || length > RTL8139_TX_BUF_LEN) {
+		return false;
+	}
+
+	uint16_t tx_length = length < RTL8139_MIN_FRAME ? RTL8139_MIN_FRAME : length;
+	uint32_t slot = rtl8139.tx_next;
+
+	if (rtl8139.tx_used[slot] && !rtl8139_tx_wait(slot)) {
+		return false;
+	}
+
+	uint8_t* buffer = rtl8139.tx_buf + slot * RTL8139_TX_BUF_LEN;
+
+	memcpy(buffer, frame, length);
+
+	if (tx_length > length) {
+		memset(buffer + length, 0, tx_length - length);
+	}
+
+	outl(rtl8139.io_base + RTL8139_REG_TSAD0 + slot * 4, rtl8139.tx_buf_phys + slot * RTL8139_TX_BUF_LEN);
+	outl(rtl8139.io_base + RTL8139_REG_TSD0 + slot * 4, tx_length);
+
+	rtl8139.tx_used[slot] = true;
+	rtl8139.tx_next = (slot + 1) % RTL8139_TX_SLOTS;
+
+	return true;
+}
+
+static void rtl8139_rx_reset(void) {
+	uint8_t cr = inb(rtl8139.io_base + RTL8139_REG_CR);
+
+	outb(rtl8139.io_base + RTL8139_REG_CR, cr & ~RTL8139_CR_RE);
+	outl(rtl8139.io_base + RTL8139_REG_RCR, RTL8139_RCR_CONFIG);
+
+	rtl8139.rx_offset = 0;
+
+	outw(rtl8139.io_base + RTL8139_REG_CAPR, 0xFFF0);
+	outw(rtl8139.io_base + RTL8139_REG_ISR, 0xFFFF);
+
+	outb(rtl8139.io_base + RTL8139_REG_CR, (cr & ~RTL8139_CR_RE) | RTL8139_CR_RE | RTL8139_CR_TE);
+}
+
+int rtl8139_receive(void* frame, uint16_t capacity) {
+	if (!rtl8139.present) {
+		return -1;
+	}
+
+	if (inb(rtl8139.io_base + RTL8139_REG_CR) & RTL8139_CR_BUFE) {
+		return 0;
+	}
+
+	uint32_t ring_offset = rtl8139.rx_offset % RTL8139_RX_BUF_LEN;
+	uint32_t header;
+
+	memcpy(&header, rtl8139.rx_buf + ring_offset, sizeof(header));
+
+	uint16_t status = (uint16_t)(header & 0xFFFF);
+	uint16_t length = (uint16_t)(header >> 16);
+
+	if (
+		!(status & RTL8139_RX_STATUS_OK) ||
+		length < 8 ||
+		length > RTL8139_MAX_FRAME + 4 ||
+		ring_offset + 4u + length > RTL8139_RX_BUF_TOTAL
+	) {
+		klog(
+			KLOG_WARN,
+			"rtl8139: bad receive header at %u (status 0x%04x, length %u), resetting receiver\n",
+			ring_offset, status, length
+		);
+		
+		rtl8139_rx_reset();
+		return -1;
+	}
+
+	uint16_t frame_length = (uint16_t)(length - 4);
+
+	if (frame && frame_length <= capacity) {
+		memcpy(frame, rtl8139.rx_buf + ring_offset + 4, frame_length);
+	}
+
+	rtl8139.rx_offset = (rtl8139.rx_offset + 4u + length + 3u) & ~3u;
+
+	outw(rtl8139.io_base + RTL8139_REG_CAPR, (uint16_t)(rtl8139.rx_offset - 16));
+
+	if (!frame || frame_length > capacity) {
+		return -1;
+	}
+
+	return frame_length;
+}
+
+static void rtl8139_put_be32(uint8_t* out, uint32_t value) {
+	out[0] = (uint8_t)(value >> 24);
+	out[1] = (uint8_t)(value >> 16);
+	out[2] = (uint8_t)(value >> 8);
+	out[3] = (uint8_t)value;
+}
+
+bool rtl8139_send_arp_request(uint32_t sender_ip, uint32_t target_ip) {
+	uint8_t frame[RTL8139_MIN_FRAME];
+
+	memset(frame, 0, sizeof(frame));
+
+	memset(frame, 0xFF, 6);
+	memcpy(frame + 6, rtl8139.mac, sizeof(rtl8139.mac));
+	frame[12] = 0x08;
+	frame[13] = 0x06;
+
+	uint8_t* arp = frame + 14;
+
+	arp[0] = 0x00;
+	arp[1] = 0x01;
+	arp[2] = 0x08;
+	arp[3] = 0x00;
+	arp[4] = 6;
+	arp[5] = 4;
+	arp[6] = 0x00;
+	arp[7] = 0x01;
+
+	memcpy(arp + 8, rtl8139.mac, sizeof(rtl8139.mac));
+	rtl8139_put_be32(arp + 14, sender_ip);
+	rtl8139_put_be32(arp + 24, target_ip);
+
+	return rtl8139_send(frame, sizeof(frame));
+}
+
