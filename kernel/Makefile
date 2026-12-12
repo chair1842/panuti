@@ -154,7 +154,8 @@ kernel/fbcon/fbcon.o \
 kernel/fbcon/dvc.o \
 kernel/log/kpanic_fb.o \
 kernel/syscall/handlers/mmapf.o \
-kernel/memman/filemap.o
+kernel/memman/filemap.o \
+kernel/drivers/net/nic.o 
 
 OBJS=\
 $(ARCHDIR)/crti.o \

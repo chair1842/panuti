@@ -13,6 +13,7 @@
 #include <kernel/sched/sched.h>
 #include <kernel/sched/wait.h>
 #include "../../intpt/handlers/main.h"
+#include <kernel/nic.h>
 
 #define RTL8139_PCI_REG_COMMAND 0x04
 #define RTL8139_PCI_REG_BAR0 0x10
@@ -91,12 +92,15 @@ typedef struct rtl8139 {
 	uint32_t tx_buf_phys;
 	bool tx_used[RTL8139_TX_SLOTS];
 	uint8_t tx_next;
+	nic_t nic;
 } rtl8139_t;
 
 static rtl8139_t rtl8139;
 
 static void rtl8139_rx_reset(void);
 static void rtl8139_irq_handler(registers_t* regs);
+static int rtl8139_nic_send(nic_t* nic, const void* frame, size_t length);
+static int rtl8139_nic_recv(nic_t* nic, void* frame, size_t capacity);
 
 static void rtl8139_read_mac(void) {
 	for (unsigned i = 0; i < sizeof(rtl8139.mac); i++) {
@@ -363,27 +367,18 @@ bool rtl8139_init(void) {
 		klog(KLOG_WARN, "rtl8139: no usable PCI IRQ (line %u), polling only\n", rtl8139.irq_line);
 	}
 
+	memcpy(rtl8139.nic.mac, rtl8139.mac, sizeof(rtl8139.mac));
+	rtl8139.nic.priv = &rtl8139;
+	rtl8139.nic.rx_waitq = &rtl8139.rx_waiters;
+	rtl8139.nic.send = rtl8139_nic_send;
+	rtl8139.nic.recv = rtl8139_nic_recv;
+
+	if (nic_register(&rtl8139.nic) != 0) {
+		klog(KLOG_WARN, "rtl8139: failed to register NIC\n");
+		return false;
+	}
+
 	return true;
-}
-
-bool rtl8139_present(void) {
-	return rtl8139.present;
-}
-
-const uint8_t* rtl8139_mac(void) {
-	return rtl8139.mac;
-}
-
-uint16_t rtl8139_io_base(void) {
-	return rtl8139.io_base;
-}
-
-uint8_t rtl8139_irq_line(void) {
-	return rtl8139.irq_line;
-}
-
-wait_queue_t* rtl8139_rx_waitq(void) {
-	return &rtl8139.rx_waiters;
 }
 
 static bool rtl8139_tx_wait(uint32_t slot) {
@@ -393,11 +388,7 @@ static bool rtl8139_tx_wait(uint32_t slot) {
 		uint32_t status = inl(rtl8139.io_base + RTL8139_REG_TSD0 + slot * 4);
 		if (status & RTL8139_TSD_HOST_OWNS) {
 			if (!(status & RTL8139_TSD_OK)) {
-				klog(
-					KLOG_WARN,
-					"rtl8139: transmit slot %u finished with status 0x%08x\n",
-					slot, status
-				);
+				klog(KLOG_WARN, "rtl8139: transmit slot %u finished with status 0x%08x\n", slot, status);
 			}
 
 			return true;
@@ -412,7 +403,7 @@ static bool rtl8139_tx_wait(uint32_t slot) {
 	}
 }
 
-bool rtl8139_send(const void* frame, uint16_t length) {
+static bool rtl8139_transmit(const void* frame, uint16_t length) {
 	if (!rtl8139.present || !frame || length == 0 || length > RTL8139_TX_BUF_LEN) {
 		return false;
 	}
@@ -483,7 +474,7 @@ static void rtl8139_irq_handler(registers_t* regs) {
 	}
 }
 
-int rtl8139_receive(void* frame, uint16_t capacity) {
+static int rtl8139_receive(void* frame, uint16_t capacity) {
 	if (!rtl8139.present) {
 		return -1;
 	}
@@ -533,38 +524,26 @@ int rtl8139_receive(void* frame, uint16_t capacity) {
 	return frame_length;
 }
 
-static void rtl8139_put_be32(uint8_t* out, uint32_t value) {
-	out[0] = (uint8_t)(value >> 24);
-	out[1] = (uint8_t)(value >> 16);
-	out[2] = (uint8_t)(value >> 8);
-	out[3] = (uint8_t)value;
+static int rtl8139_nic_send(nic_t* nic, const void* frame, size_t length) {
+	(void)nic;
+
+	if (length > RTL8139_TX_BUF_LEN) {
+		return -1;
+	}
+
+	return rtl8139_transmit(frame, (uint16_t)length) ? 0 : -1;
 }
 
-bool rtl8139_send_arp_request(uint32_t sender_ip, uint32_t target_ip) {
-	uint8_t frame[RTL8139_MIN_FRAME];
+static int rtl8139_nic_recv(nic_t* nic, void* frame, size_t capacity) {
+	(void)nic;
 
-	memset(frame, 0, sizeof(frame));
+	if (capacity > UINT16_MAX) {
+		capacity = UINT16_MAX;
+	}
 
-	memset(frame, 0xFF, 6);
-	memcpy(frame + 6, rtl8139.mac, sizeof(rtl8139.mac));
-	frame[12] = 0x08;
-	frame[13] = 0x06;
+	uint32_t flags = irq_save_disable();
+	int length = rtl8139_receive(frame, (uint16_t)capacity);
+	irq_restore(flags);
 
-	uint8_t* arp = frame + 14;
-
-	arp[0] = 0x00;
-	arp[1] = 0x01;
-	arp[2] = 0x08;
-	arp[3] = 0x00;
-	arp[4] = 6;
-	arp[5] = 4;
-	arp[6] = 0x00;
-	arp[7] = 0x01;
-
-	memcpy(arp + 8, rtl8139.mac, sizeof(rtl8139.mac));
-	rtl8139_put_be32(arp + 14, sender_ip);
-	rtl8139_put_be32(arp + 24, target_ip);
-
-	return rtl8139_send(frame, sizeof(frame));
+	return length;
 }
-
