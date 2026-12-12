@@ -39,4 +39,6 @@ SECTIONS
     }
 
     _kernel_end = .;
+
+    ASSERT(_kernel_end <= KERNEL_VIRTUAL_OFFSET + 0x400000, "kernel is larger than the boot mapping")
 }

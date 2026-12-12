@@ -48,6 +48,10 @@ boot_page_dir:
 boot_page_table:
 .skip 4096
 
+.align 4096
+boot_identity_tables:
+.skip 4096 * 3
+
 .section .text
 .global _start
 .type _start, @function
@@ -82,6 +86,22 @@ _start:
 	orl $0x03, %eax
 	movl %eax, PHYS(boot_page_dir)
 	movl %eax, PHYS(boot_page_dir) + 768 * 4
+
+	movl $PHYS(boot_identity_tables), %edi
+	movl $0x00400003, %eax
+	movl $3072, %ecx
+.fill_identity:
+	movl %eax, (%edi)
+	addl $4096, %eax
+	addl $4, %edi
+	loop .fill_identity
+
+	movl $PHYS(boot_identity_tables) + 0x03, %eax
+	movl %eax, PHYS(boot_page_dir) + 1 * 4
+	addl $4096, %eax
+	movl %eax, PHYS(boot_page_dir) + 2 * 4
+	addl $4096, %eax
+	movl %eax, PHYS(boot_page_dir) + 3 * 4
 
 	/* Recursively map the page directory so all page tables are addressable. */
 	movl $PHYS(boot_page_dir), %eax

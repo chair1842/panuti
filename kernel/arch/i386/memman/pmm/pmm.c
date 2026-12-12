@@ -21,7 +21,7 @@ extern uint32_t _kernel_end;
 #endif
 
 #define PMM_PHYS_LIMIT 0x100000000ULL
-#define PMM_IDENTITY_LIMIT 0x400000
+#define PMM_IDENTITY_LIMIT 0x1000000
 #define PMM_BITMAP_PDE (PMM_BITMAP_VIRT >> 22)
 #define RECURSIVE_TABLE_BASE 0xFFC00000u
 
@@ -33,7 +33,7 @@ extern uint8_t* pmm_test_bitmap_base;
 #define PMM_BITMAP_BOOT(phys) ((uint8_t*)pmm_test_bitmap_base)
 #define PMM_BITMAP_HOME ((uint8_t*)pmm_test_bitmap_base)
 #else
-#define PMM_BITMAP_BOOT(phys) ((uint8_t*)((phys) + KERNEL_VIRT_OFFSET))
+#define PMM_BITMAP_BOOT(phys) ((uint8_t*)(phys))
 #define PMM_BITMAP_HOME ((uint8_t*)PMM_BITMAP_VIRT)
 
 extern uint32_t boot_page_dir[1024];
@@ -174,7 +174,15 @@ static inline uint32_t carve_skip(uint32_t start, uint32_t limit, uint32_t skip_
 	return start;
 }
 
-static bool carve_place(uint32_t nbytes, multiboot2_tag_mmap_t* mmap, uint32_t mod_start, uint32_t mod_end, uint32_t* out_phys) {
+static bool carve_place(
+	uint32_t nbytes,
+	multiboot2_tag_mmap_t* mmap,
+	uint32_t mod_start,
+	uint32_t mod_end,
+	uint32_t mbi_start,
+	uint32_t mbi_end,
+	uint32_t* out_phys
+) {
 	if (nbytes == 0 || !mmap || mmap->entry_size == 0) {
 		return false;
 	}
@@ -200,6 +208,8 @@ static bool carve_place(uint32_t nbytes, multiboot2_tag_mmap_t* mmap, uint32_t m
 		uint32_t base = LOWMEM_END;
 		base = carve_skip(base, limit, KERNEL_START, KERNEL_END);
 		base = carve_skip(base, limit, mod_start, mod_end);
+		base = (base + PMM_PAGE_MASK) & ~PMM_PAGE_MASK;
+		base = carve_skip(base, limit, mbi_start & ~PMM_PAGE_MASK, mbi_end);
 		base = (base + PMM_PAGE_MASK) & ~PMM_PAGE_MASK;
 
 		if (limit > base && (uint64_t)(limit - base) >= nbytes) {
@@ -259,8 +269,11 @@ void pmm_init(multiboot2_info_t* mbi) {
 	bitmap_frames = (uint32_t)((max_end + PMM_PAGE_MASK) / PMM_PAGE_SIZE);
 	uint32_t bitmap_bytes = pmm_bitmap_bytes();
 
+	uint32_t mbi_start = (uint32_t)mbi;
+	uint32_t mbi_end = mbi_start + mbi->total_size;
+
 	uint32_t bitmap_phys = 0;
-	if (!carve_place(bitmap_bytes, mmap, mod_start, mod_end, &bitmap_phys)) {
+	if (!carve_place(bitmap_bytes, mmap, mod_start, mod_end, mbi_start, mbi_end, &bitmap_phys)) {
 		kpanic("PMM: nowhere to place the frame bitmap");
 		return;
 	}
@@ -311,6 +324,10 @@ void pmm_init(multiboot2_info_t* mbi) {
 
 		init_module_phys_start = mod_start;
 		init_module_phys_end = mod_end;
+	}
+
+	for (uint32_t page = mbi_start / PMM_PAGE_SIZE; page < (mbi_end + PMM_PAGE_MASK) / PMM_PAGE_SIZE; page++) {
+		pmm_setp(page);
 	}
 
 	uint32_t self_start = bitmap_phys / PMM_PAGE_SIZE;

@@ -42,7 +42,9 @@ static void write_cr3(uint32_t value) {
 }
 
 void vmm_init(void) {
-	boot_page_dir[0] = 0;
+	for (uint32_t pde_i = 0; pde_i < 4; pde_i++) {
+		boot_page_dir[pde_i] = 0;
+	}
 
 	for (uint32_t pde_i = KERNEL_PDE_START; pde_i < (KERNEL_PREMAP_END >> 22); pde_i++) {
 		if (boot_page_dir[pde_i] & PAGE_PRESENT) {
