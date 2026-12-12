@@ -16,7 +16,7 @@ BOOTDIR?=$(EXEC_PREFIX)/boot
 INCLUDEDIR?=$(PREFIX)/include
 
 CFLAGS:=$(CFLAGS) -ffreestanding -Wall -Wextra
-CPPFLAGS:=$(CPPFLAGS) -D__is_kernel -Iinclude -Ithird_party/uacpi/include -Ithird_party/ssfn/include -DUACPI_PHYS_ADDR_IS_32BITS
+CPPFLAGS:=$(CPPFLAGS) -D__is_kernel -Iinclude -Ithird_party/uacpi/include -Ithird_party/ssfn/include -Ithird_party/lwip/include -DUACPI_PHYS_ADDR_IS_32BITS
 LDFLAGS:=$(LDFLAGS)
 LIBS:=$(LIBS) -nostdlib -lk -lgcc
 
@@ -49,12 +49,45 @@ third_party/uacpi/source/types.o \
 third_party/uacpi/source/uacpi.o \
 third_party/uacpi/source/utilities.o
 
+LWIP_OBJS=\
+third_party/lwip/core/init.o \
+third_party/lwip/core/def.o \
+third_party/lwip/core/dns.o \
+third_party/lwip/core/inet_chksum.o \
+third_party/lwip/core/ip.o \
+third_party/lwip/core/mem.o \
+third_party/lwip/core/memp.o \
+third_party/lwip/core/netif.o \
+third_party/lwip/core/pbuf.o \
+third_party/lwip/core/raw.o \
+third_party/lwip/core/stats.o \
+third_party/lwip/core/sys.o \
+third_party/lwip/core/altcp.o \
+third_party/lwip/core/altcp_alloc.o \
+third_party/lwip/core/altcp_tcp.o \
+third_party/lwip/core/tcp.o \
+third_party/lwip/core/tcp_in.o \
+third_party/lwip/core/tcp_out.o \
+third_party/lwip/core/timeouts.o \
+third_party/lwip/core/udp.o \
+third_party/lwip/core/ipv4/acd.o \
+third_party/lwip/core/ipv4/autoip.o \
+third_party/lwip/core/ipv4/dhcp.o \
+third_party/lwip/core/ipv4/etharp.o \
+third_party/lwip/core/ipv4/icmp.o \
+third_party/lwip/core/ipv4/igmp.o \
+third_party/lwip/core/ipv4/ip4_frag.o \
+third_party/lwip/core/ipv4/ip4.o \
+third_party/lwip/core/ipv4/ip4_addr.o \
+third_party/lwip/netif/ethernet.o
+
 FONT_OBJS=\
 fonts/Hack.o
 
 KERNEL_OBJS=\
 $(KERNEL_ARCH_OBJS) \
 $(UACPI_OBJS) \
+$(LWIP_OBJS) \
 $(FONT_OBJS) \
 kernel/kernel.o \
 kernel/pardet.o \
@@ -155,7 +188,8 @@ kernel/fbcon/dvc.o \
 kernel/log/kpanic_fb.o \
 kernel/syscall/handlers/mmapf.o \
 kernel/memman/filemap.o \
-kernel/drivers/net/nic.o 
+kernel/drivers/net/nic.o \
+kernel/net/lwip_port.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

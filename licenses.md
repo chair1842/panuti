@@ -14,11 +14,12 @@ There are 11 projects/components inside panuti.
 - logd
 - pinstall
 
-There are 2 third-party components
+There are 5 third-party components
 - uACPI (kernel - acpi)
 - eyalroz/printf (libc - printf)
 - scalable-font2 (ssfn) (kernel - font rendering)
 - Hack (kernel - font)
+- lwIP (kernel - networking)
 
 Each of these projects/components have their own individual licenses,
 and have a LICENSE.md at their top-level directory. Vendored third-party
@@ -44,3 +45,4 @@ Third Party
 - eyalroz/printf - MIT
 - scalable-font2 (ssfn) - MIT
 - Hack (font) - MIT
+- lwIP - BSD 3-Clause

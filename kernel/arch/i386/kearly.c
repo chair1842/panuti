@@ -10,7 +10,6 @@
 #include <kernel/mouse/core.h>
 #include <kernel/serial/core.h>
 
-#define TIMER_FREQ 100
 
 void kearly(void) {
 	register_handler(0, dvbz_handler);
