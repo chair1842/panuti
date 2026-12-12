@@ -6,7 +6,7 @@ static nic_t* nics[NIC_MAX];
 static uint32_t nic_count;
 
 int nic_register(nic_t* nic) {
-	if (!nic || !nic->send || !nic->recv || nic_count >= NIC_MAX) {
+	if (!nic || !nic->send || !nic->recv || !nic->pending || !nic->rx_waitq || nic_count >= NIC_MAX) {
 		return -1;
 	}
 

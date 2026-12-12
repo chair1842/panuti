@@ -28,6 +28,7 @@
 #include <kernel/fbcon/fbcon.h>
 #include <kernel/ahci/ahci.h>
 #include <kernel/rtl8139.h>
+#include <kernel/net.h>
 
 static void idle_task_entry(void) {
     while (1) {
@@ -111,6 +112,10 @@ void kernel_main(void) {
 	}
 
 	task_set_name(idle_task, "idle");
+
+	if (net_init() != 0) {
+		klog(KLOG_WARN, "failed to create net task\n");
+	}
 
 	sched_init();
 }

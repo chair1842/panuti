@@ -101,6 +101,7 @@ static void rtl8139_rx_reset(void);
 static void rtl8139_irq_handler(registers_t* regs);
 static int rtl8139_nic_send(nic_t* nic, const void* frame, size_t length);
 static int rtl8139_nic_recv(nic_t* nic, void* frame, size_t capacity);
+static int rtl8139_nic_pending(nic_t* nic);
 
 static void rtl8139_read_mac(void) {
 	for (unsigned i = 0; i < sizeof(rtl8139.mac); i++) {
@@ -372,6 +373,7 @@ bool rtl8139_init(void) {
 	rtl8139.nic.rx_waitq = &rtl8139.rx_waiters;
 	rtl8139.nic.send = rtl8139_nic_send;
 	rtl8139.nic.recv = rtl8139_nic_recv;
+	rtl8139.nic.pending = rtl8139_nic_pending;
 
 	if (nic_register(&rtl8139.nic) != 0) {
 		klog(KLOG_WARN, "rtl8139: failed to register NIC\n");
@@ -546,4 +548,9 @@ static int rtl8139_nic_recv(nic_t* nic, void* frame, size_t capacity) {
 	irq_restore(flags);
 
 	return length;
+}
+
+static int rtl8139_nic_pending(nic_t* nic) {
+	(void)nic;
+	return !(inb(rtl8139.io_base + RTL8139_REG_CR) & RTL8139_CR_BUFE);
 }

@@ -189,7 +189,8 @@ kernel/log/kpanic_fb.o \
 kernel/syscall/handlers/mmapf.o \
 kernel/memman/filemap.o \
 kernel/drivers/net/nic.o \
-kernel/net/lwip_port.o
+kernel/net/lwip_port.o \
+kernel/net/net.o
 
 OBJS=\
 $(ARCHDIR)/crti.o \

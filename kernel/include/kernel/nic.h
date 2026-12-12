@@ -17,6 +17,7 @@ typedef struct nic {
 
 	int (*send)(struct nic* nic, const void* frame, size_t length);
 	int (*recv)(struct nic* nic, void* frame, size_t capacity);
+	int (*pending)(struct nic* nic);
 } nic_t;
 
 int nic_register(nic_t* nic);
