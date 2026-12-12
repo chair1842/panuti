@@ -264,6 +264,24 @@ bool pci_find_class(uint8_t class_code, uint8_t subclass, pci_device_info_t* out
 	return false;
 }
 
+bool pci_find_device(uint16_t vendor_id, uint16_t device_id, pci_device_info_t* out) {
+	for (size_t i = 0; i < pci_device_count; i++) {
+		const pci_device_info_t* d = &pci_devices[i];
+
+		if (d->vendor_id != vendor_id || d->device_id != device_id) {
+			continue;
+		}
+
+		if (out) {
+			*out = *d;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
 void pci_init(void) {
 	pci_device_count = 0;
 	pci_cap_warned = false;

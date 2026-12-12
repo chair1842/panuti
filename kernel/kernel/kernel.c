@@ -27,6 +27,7 @@
 #include <kernel/fbcon/dvc.h>
 #include <kernel/fbcon/fbcon.h>
 #include <kernel/ahci/ahci.h>
+#include <kernel/rtl8139.h>
 
 static void idle_task_entry(void) {
     while (1) {
@@ -77,6 +78,8 @@ void kernel_main(void) {
 	serial_dvc_init();
 
 	pci_init();
+
+	rtl8139_init();
 
 	ahci_init();
 

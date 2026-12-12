@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+#ifndef _KERNEL_RTL8139_H
+#define _KERNEL_RTL8139_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define RTL8139_VENDOR_ID 0x10EC
+#define RTL8139_DEVICE_ID 0x8139
+
+bool rtl8139_init(void);
+bool rtl8139_present(void);
+const uint8_t* rtl8139_mac(void);
+uint16_t rtl8139_io_base(void);
+
+#endif

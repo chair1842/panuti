@@ -32,6 +32,7 @@ void pci_cfg_write16(uint8_t bus, uint8_t device, uint8_t function, uint8_t offs
 void pci_cfg_write8(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset, uint8_t value);
 
 bool pci_find_class(uint8_t class_code, uint8_t subclass, pci_device_info_t* out);
+bool pci_find_device(uint16_t vendor_id, uint16_t device_id, pci_device_info_t* out);
 
 void pci_init();
 
