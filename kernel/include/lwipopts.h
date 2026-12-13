@@ -12,6 +12,7 @@
 #define MEM_SIZE (64 * 1024)
 #define PBUF_POOL_SIZE 32
 #define MEMP_NUM_TCP_SEG 32
+#define MEMP_NUM_TCP_PCB 24
 
 #define LWIP_IPV4 1
 #define LWIP_IPV6 0

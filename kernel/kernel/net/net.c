@@ -105,6 +105,45 @@ int net_call(net_request_fn_t fn, void* data, size_t size) {
 	return result;
 }
 
+int net_post(net_request_fn_t fn, const void* data, size_t size) {
+	if (!fn || !net_task) {
+		return -1;
+	}
+
+	uint32_t flags = irq_save_disable();
+
+	net_request_t* req = kmalloc(sizeof(*req) + size, 8);
+
+	if (!req) {
+		irq_restore(flags);
+		return -1;
+	}
+
+	req->fn = fn;
+	req->next = nullptr;
+	req->result = -1;
+	req->done = false;
+	req->refs = 1;
+	wait_queue_init(&req->waiter);
+
+	if (size) {
+		memcpy(req->data, data, size);
+	}
+
+	if (request_tail) {
+		request_tail->next = req;
+	} else {
+		request_head = req;
+	}
+	
+	request_tail = req;
+
+	wait_queue_wake_all(&request_waitq);
+	irq_restore(flags);
+
+	return 0;
+}
+
 void net_request_complete(net_request_t* req, int result) {
 	uint32_t flags = irq_save_disable();
 
@@ -294,6 +333,7 @@ int net_init(void) {
 	net_task = task;
 
 	netfs_init();
+	net_tcp_init();
 
 	return 0;
 }
