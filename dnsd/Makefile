@@ -24,6 +24,8 @@ LIBINCDIR=libincl
 
 CPPFLAGS:=$(CPPFLAGS) -Iinclude -I$(LIBINCDIR)
 
+LIBS:=-llogd $(LIBS)
+
 NAME=dnsd
 BINARY=$(NAME)
 LIB=$(LIBBUILDDIR)/lib$(NAME).a
@@ -44,7 +46,7 @@ src/%.o: src/%.c
 	$(CC) -MD -std=gnu23 $(CFLAGS) $(CPPFLAGS) -c $< -o $@
 
 $(BINARY): $(OBJS)
-	$(CC) -o $@ $(LDFLAGS) $(OBJS)
+	$(CC) -o $@ $(LDFLAGS) $(OBJS) $(LIBS)
 
 $(LIBBUILDDIR)/%.o: lib/%.c
 	@mkdir -p $(LIBBUILDDIR)
