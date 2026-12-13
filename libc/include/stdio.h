@@ -8,9 +8,13 @@
 #include <stddef.h>
 
 #define EOF (-1)
-typedef struct { int unused; } FILE;
+typedef struct FILE FILE;
+
+#define BUFSIZ 1024
 
 #define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
 
 #if defined(__cplusplus)
 extern "C" {
@@ -29,6 +33,9 @@ int fflush(FILE*);
 int fprintf(FILE*, const char*, ...);
 int vfprintf(FILE* __restrict, const char* __restrict, va_list);
 int sprintf(char* __restrict, const char* __restrict, ...);
+
+int fputc(int, FILE*);
+int fputs(const char* __restrict, FILE* __restrict);
 
 FILE* fopen(const char* __restrict, const char* __restrict);
 FILE* fdopen(int, const char*);

@@ -64,7 +64,8 @@ stdio/putchar_.o \
 stdio/printf_.o \
 stdio/vprintf.o \
 stdlib/errno.o \
-panuti/kbd/kpktasc.o
+panuti/kbd/kpktasc.o \
+stdio/sprintf.o 
 
 HOSTEDOBJS=\
 $(ARCH_HOSTEDOBJS) \
@@ -122,6 +123,22 @@ panuti/net/read.o \
 panuti/net/write.o \
 panuti/net/hangup.o \
 panuti/net/internal.o \
+stdio/fflush.o \
+stdio/fprintf.o \
+stdio/vfprintf.o \
+stdio/fputs.o \
+stdio/fputc.o \
+stdio/fopen.o \
+stdio/fdopen.o \
+stdio/fclose.o \
+stdio/feof.o \
+stdio/fread.o \
+stdio/fwrite.o \
+stdio/fseek.o \
+stdio/ftell.o \
+stdio/setbuf.o \
+stdio/stderr.o \
+stdio/internal.o \
 
 OBJS=\
 $(FREEOBJS) \
