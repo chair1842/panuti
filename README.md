@@ -37,8 +37,8 @@ so moral of the story is to not mount at foot.
 - ~~tty subsystem~~
 - ~~framebuffer~~
 - ~~framebuffer console~~
-- realtek RTL8139 driver
-- internet (so fucking vague)
+- ~~realtek RTL8139 driver~~
+- ~~internet (so fucking vague)~~
 - ~~SATA/AHCI~~
 
 i hope i get more shit to work on other than these. like side studs or something.
