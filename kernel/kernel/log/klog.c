@@ -7,6 +7,7 @@
 #include <kernel/serial/uart.h>
 
 #define KLOG_MSG_MAX 256
+#define UART_LOGGING
 
 struct msg_sink {
 	char buf[KLOG_MSG_MAX];
@@ -35,4 +36,18 @@ void klog(enum klog_level level, const char *fmt, ...) {
 
 	size_t body_len = sink.len < KLOG_MSG_MAX ? sink.len : KLOG_MSG_MAX;
 	kmsg_push((int)level, sink.buf, body_len);
+#ifdef UART_LOGGING
+	uart_t* serial = serial_get_port(0);
+	if (serial) {
+		for (size_t i = 0; i < body_len; i++) {
+			if (sink.buf[i] == '\n') {
+				while (!uart_tx_ready(serial->base)) {}
+				uart_putchar_raw(serial->base, '\r');
+			}
+
+			while (!uart_tx_ready(serial->base)) {}
+			uart_putchar_raw(serial->base, sink.buf[i]);
+		}
+	}
+#endif
 }

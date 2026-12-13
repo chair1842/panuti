@@ -143,12 +143,12 @@ void* vmalloc_pages(uint32_t npages) {
 	for (uint32_t i = 0; i < npages; i++) {
 		uint32_t phys = memman_alloc_frame();
 		if (phys == 0) {
-			// Release the successfully mapped prefix back to the pool, then
-			// return the still unmapped tail so no virtual space is leaked.
 			for (uint32_t j = 0; j < i; j++) {
+				uint32_t mapped = memman_get_phys(base + j * PAGE_SIZE);
 				memman_unmap(base + j * PAGE_SIZE);
-				memman_free_frame(memman_get_phys(base + j * PAGE_SIZE));
+				memman_free_frame(mapped);
 			}
+			
 			vmfree_insert(base, i);
 			vmfree_insert(base + i * PAGE_SIZE, npages - i);
 			irq_restore(flags);
