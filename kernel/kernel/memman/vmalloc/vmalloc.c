@@ -7,14 +7,6 @@
 #include <kernel/memman/memman.h>
 #include <kernel/irq.h>
 
-/*
- * The kernel heap grows upward from _kernel_end. It must never run into the
- * fixed scratch windows used for temporary mappings -- vmm_create_page_dir()
- * maps PAGE_DIR_TEMP_MAP, map_physical_temp() uses TEMP_MAP_BASE, and the
- * ELF loader uses ELF_LOAD_SCRATCH. Those live at 0xC0800000+, so the heap is
- * capped just below them.
- */
-
 #define VM_FREE_MAX 256
 
 typedef struct {
@@ -22,27 +14,20 @@ typedef struct {
 	uint32_t npages;
 } vm_free_t;
 
-extern uint32_t _kernel_end;
-static uint32_t heap_start;
 static uint32_t vmalloc_next;
 static vm_free_t vmfree[VM_FREE_MAX];
 static uint32_t vmfree_count;
 
 void vmalloc_init(void) {
-	vmalloc_next = PAGE_ALIGN_UP((uint32_t)&_kernel_end);
-	if (vmalloc_next == 0) {
-		vmalloc_next = PAGE_SIZE;
-	}
-	
-	heap_start = vmalloc_next;
+	vmalloc_next = VMALLOC_BASE;
 	vmfree_count = 0;
 }
 
 void vmalloc_get_stats(vmalloc_stats_t* s) {
 	uint32_t f = irq_save_disable();
 	
-	s->capacity = (VMALLOC_END - heap_start) / PAGE_SIZE;
-	s->high_water = (vmalloc_next - heap_start) / PAGE_SIZE;
+	s->capacity = (VMALLOC_END - VMALLOC_BASE) / PAGE_SIZE;
+	s->high_water = (vmalloc_next - VMALLOC_BASE) / PAGE_SIZE;
 	
 	uint32_t freed = 0;
 	for (uint32_t i = 0; i < vmfree_count; i++) {
@@ -55,12 +40,6 @@ void vmalloc_get_stats(vmalloc_stats_t* s) {
 	irq_restore(f);
 }
 
-// Inserts a freed virtual range into the free list, coalescing it with every
-// entry it intersects or sits directly adjacent to. Entries are therefore
-// always pairwise disjoint: freeing an address range that is already free is a
-// no-op, which prevents duplicate/overlapping entries from ever letting
-// vmfree_take() hand the same live pages out twice.
-// Caller must hold the vmalloc lock (irqs disabled).
 static void vmfree_insert(uint32_t vaddr, uint32_t npages) {
 	if (npages == 0) {
 		return;
@@ -74,26 +53,28 @@ static void vmfree_insert(uint32_t vaddr, uint32_t npages) {
 			if (e_start < lo) {
 				lo = e_start;
 			}
+			
 			if (e_end > hi) {
 				hi = e_end;
 			}
+			
 			vmfree[i] = vmfree[--vmfree_count];
 			i = 0;
 		} else {
 			i++;
 		}
 	}
+	
 	if (vmfree_count >= VM_FREE_MAX) {
 		klog(KLOG_WARN, "vmalloc: free list overflow, dropping range %p\n", (void*)lo);
 		return;
 	}
+	
 	vmfree[vmfree_count].vaddr = lo;
 	vmfree[vmfree_count].npages = (hi - lo) / PAGE_SIZE;
 	vmfree_count++;
 }
 
-// Best-fit allocation from the free list. Returns 0 and removes the range
-// (splitting off any surplus) when a fit exists.
 static uint32_t vmfree_take(uint32_t npages) {
 	int best = -1;
 	for (uint32_t i = 0; i < vmfree_count; i++) {
@@ -102,9 +83,11 @@ static uint32_t vmfree_take(uint32_t npages) {
 			best = (int)i;
 		}
 	}
+	
 	if (best < 0) {
 		return 0;
 	}
+	
 	uint32_t vaddr = vmfree[best].vaddr;
 	if (vmfree[best].npages == npages) {
 		vmfree[best] = vmfree[--vmfree_count];
@@ -112,6 +95,7 @@ static uint32_t vmfree_take(uint32_t npages) {
 		vmfree[best].vaddr += npages * PAGE_SIZE;
 		vmfree[best].npages -= npages;
 	}
+	
 	return vaddr;
 }
 
@@ -119,9 +103,6 @@ void* vmalloc_pg(void) {
 	return vmalloc_pages(1);
 }
 
-// Maps `npages` consecutive virtual pages (fresh physical frames each) in one
-// atomic step so concurrent callers can never interleave and fragment the range.
-// Freed ranges are recycled first so the heap doesn't fill up for good.
 void* vmalloc_pages(uint32_t npages) {
 	if (npages == 0 || npages > 65536) {
 		return nullptr;
@@ -136,6 +117,7 @@ void* vmalloc_pages(uint32_t npages) {
 			irq_restore(flags);
 			return nullptr;
 		}
+		
 		base = vmalloc_next;
 		vmalloc_next += npages * PAGE_SIZE;
 	}
@@ -154,6 +136,7 @@ void* vmalloc_pages(uint32_t npages) {
 			irq_restore(flags);
 			return nullptr;
 		}
+		
 		memman_map(base + i * PAGE_SIZE, phys, MEMMAN_PRESENT | MEMMAN_RW);
 	}
 

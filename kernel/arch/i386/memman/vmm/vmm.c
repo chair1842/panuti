@@ -41,24 +41,31 @@ static void write_cr3(uint32_t value) {
 	__asm__ __volatile__("mov %0, %%cr3" :: "r"(value) : "memory");
 }
 
-void vmm_init(void) {
-	for (uint32_t pde_i = 0; pde_i < 4; pde_i++) {
-		boot_page_dir[pde_i] = 0;
-	}
-
-	for (uint32_t pde_i = KERNEL_PDE_START; pde_i < (KERNEL_PREMAP_END >> 22); pde_i++) {
+static void premap_tables(uint32_t first, uint32_t end) {
+	for (uint32_t pde_i = first; pde_i < end; pde_i++) {
 		if (boot_page_dir[pde_i] & PAGE_PRESENT) {
 			continue;
 		}
+		
 		uint32_t pgtable_phys = pmm_allocp();
 		if (pgtable_phys == 0) {
 			break;
 		}
+		
 		boot_page_dir[pde_i] = pgtable_phys | PAGE_PRESENT | PAGE_RW;
 		uint32_t* pgtable_virt = pte_get_table(pde_i);
 		__asm__ __volatile__("invlpg (%0)" :: "r"(pgtable_virt) : "memory");
 		memset(pgtable_virt, 0, PAGE_SIZE);
 	}
+}
+
+void vmm_init(void) {
+	for (uint32_t pde_i = 0; pde_i < 4; pde_i++) {
+		boot_page_dir[pde_i] = 0;
+	}
+
+	premap_tables(KERNEL_PDE_START, KERNEL_PREMAP_END >> 22);
+	premap_tables(VMALLOC_BASE >> 22, VMALLOC_END >> 22);
 
 	__asm__ __volatile__("mov %%cr3, %%eax\n" "mov %%eax, %%cr3\n" ::: "eax");
 }
