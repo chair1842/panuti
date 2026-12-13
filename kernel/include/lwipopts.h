@@ -22,6 +22,7 @@
 #define LWIP_UDP 1
 #define LWIP_TCP 1
 #define LWIP_DHCP 1
+#define LWIP_NETIF_STATUS_CALLBACK 1
 #define LWIP_DNS 1
 
 #define TCP_MSS 1460

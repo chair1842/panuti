@@ -15,6 +15,8 @@
 #include <lwip/timeouts.h>
 #include <netif/ethernet.h>
 #include <string.h>
+#include <lwip/dhcp.h>
+#include "probe.h"
 
 #define NET_RX_BUDGET 32
 
@@ -48,6 +50,15 @@ static err_t net_netif_init(struct netif* netif) {
 	return ERR_OK;
 }
 
+static void net_status(struct netif* netif) {
+	if (ip4_addr_isany_val(*netif_ip4_addr(netif))) {
+		return;
+	}
+
+	klog(KLOG_INFO, "net: en%u got %s\n", netif->num, ip4addr_ntoa(netif_ip4_addr(netif)));
+	net_probe(netif);
+}
+
 static void net_add_interfaces(void) {
 	for (uint32_t i = 0; nic_get(i); i++) {
 		struct netif* netif = &netifs[i];
@@ -59,12 +70,17 @@ static void net_add_interfaces(void) {
 
 		netif_set_link_up(netif);
 		netif_set_up(netif);
+		netif_set_status_callback(netif, net_status);
 
 		if (!netif_default) {
 			netif_set_default(netif);
 		}
 
 		klog(KLOG_INFO, "net: en%u is up\n", netif->num);
+
+		if (dhcp_start(netif) != ERR_OK) {
+			klog(KLOG_WARN, "net: DHCP failed to start on en%u\n", netif->num);
+		}
 	}
 }
 
