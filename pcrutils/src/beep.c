@@ -4,7 +4,6 @@
 #include <limits.h>
 #include <string.h>
 
-#include <panuti/handle.h>
 #include <panuti/process.h>
 #include <pcrutils/pcrutils.h>
 
@@ -114,31 +113,28 @@ int main(int argc, char** argv) {
 	int len = pcr_uformat((unsigned long)frequency, 10, buf);
 	buf[len++] = '\n';
 
-	int fd = handle_open("/dvc/beepr");
-	if (fd < 0) {
+	FILE* file = fopen("/dvc/beepr", "r+");
+	if (!file) {
 		printf("pcrutils: beep: could not open /dvc/beepr\n");
 		return -1;
 	}
 
-	int written = handle_write(fd, buf, (size_t)len);
-	if (written != len) {
-		handle_close(fd);
-
-		if (written < 0) {
-			printf("pcrutils: beep: /dvc/beepr rejected the frequency\n");
-		} else {
-			printf("pcrutils: beep: could not write to /dvc/beepr\n");
-		}
-
+	if (fwrite(buf, 1, (size_t)len, file) != (size_t)len || fflush(file) != 0) {
+		fclose(file);
+		printf("pcrutils: beep: could not write to /dvc/beepr\n");
 		return -1;
 	}
 
 	if (centis > 0 && sleep((int)centis) < 0) {
-		handle_close(fd);
+		fclose(file);
 		printf("pcrutils: beep: could not sleep\n");
 		return -1;
 	}
 
-	handle_close(fd);
+	if (fclose(file) != 0) {
+		printf("pcrutils: beep: could not close /dvc/beepr\n");
+		return -1;
+	}
+
 	return 0;
 }

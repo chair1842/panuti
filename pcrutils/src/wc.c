@@ -1,10 +1,8 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
-
-#include <panuti/errno.h>
-#include <panuti/handle.h>
 #include <panuti/stream.h>
 #include <pcrutils/pcrutils.h>
 
@@ -95,9 +93,9 @@ static int count_stream(int s, counter_t* c) {
 }
 
 static int count_file(const char* path, counter_t* c) {
-	int fd = handle_open(path);
-	if (fd < 0) {
-		if (fd == (int)PANUTIERRNO_NOTFOUND) {
+	FILE* file = fopen(path, "r");
+	if (!file) {
+		if (errno == ENOENT) {
 			printf("pcrutils: wc: %s: no such file\n", path);
 		} else {
 			printf("pcrutils: wc: %s: could not open the file\n", path);
@@ -110,8 +108,8 @@ static int count_file(const char* path, counter_t* c) {
 	int failed = 0;
 
 	for (;;) {
-		int n = handle_read(fd, buf, sizeof(buf));
-		if (n < 0) {
+		size_t n = fread(buf, 1, sizeof(buf), file);
+		if (ferror(file)) {
 			printf("pcrutils: wc: %s: could not read the file\n", path);
 			failed = 1;
 			break;
@@ -121,10 +119,10 @@ static int count_file(const char* path, counter_t* c) {
 			break;
 		}
 
-		count_chunk(c, buf, (size_t)n);
+		count_chunk(c, buf, n);
 	}
 
-	handle_close(fd);
+	fclose(file);
 
 	if (!failed) {
 		count_finish(c);

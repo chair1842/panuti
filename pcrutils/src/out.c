@@ -1,14 +1,11 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
-
-#include <panuti/errno.h>
-#include <panuti/handle.h>
+#include <panuti/stat.h>
 #include <panuti/stream.h>
-#include <panuti/syscall/syscallsf.h>
 #include <pcrutils/pcrutils.h>
-#include <panuti/seek.h>
 
 #define OUT_BUFSZ 128
 
@@ -28,22 +25,22 @@ static const char HELP[] =
 	"the file has to already exist, there is no way to create a new one\n"
 	"yet, and with no in streams wired in out has nothing to write\n";
 
-static int write_all(int fd, const char* data, size_t len) {
+static int write_all(FILE* file, const char* data, size_t len) {
 	size_t off = 0;
 
 	while (off < len) {
-		int w = handle_write(fd, data + off, len - off);
-		if (w <= 0) {
+		size_t w = fwrite(data + off, 1, len - off, file);
+		if (w == 0) {
 			return -1;
 		}
 
-		off += (size_t)w;
+		off += w;
 	}
 
 	return 0;
 }
 
-static int out_stream(int fd, int stream) {
+static int out_stream(FILE* file, int stream) {
 	char buf[OUT_BUFSZ];
 
 	for (;;) {
@@ -56,7 +53,7 @@ static int out_stream(int fd, int stream) {
 			return 0;
 		}
 
-		if (write_all(fd, buf, (size_t)n) != 0) {
+		if (write_all(file, buf, (size_t)n) != 0) {
 			return -1;
 		}
 	}
@@ -98,28 +95,18 @@ int main(int argc, char** argv) {
 
 	const char* path = argv[first];
 
-	int fd = handle_open(path);
-	if (fd < 0) {
-		if (fd == (int)PANUTIERRNO_NOTFOUND) {
-			printf("pcrutils: out: %s: no such file\n", path);
-		} else {
-			printf("pcrutils: out: %s: could not open the file\n", path);
-		}
+	if (!nexist(path)) {
+		printf("pcrutils: out: %s: no such file\n", path);
+		return -1;
+	}
 
+	FILE* file = fopen(path, append_mode ? "a" : "w");
+	if (!file) {
+		printf("pcrutils: out: %s: %s\n", path, errno == ENOENT ? "no such file" : "could not open the file");
 		return -1;
 	}
 
 	int failed = 0;
-
-	if (append_mode) {
-		handle_seek(fd, 0, SEEK_END);
-	} else {
-		// truncate the file to nothing before writing over it. resizing only
-		// works on regular files, so a failure here just means a device that
-		// does not care where it is written
-		uint64_t zero = 0;
-		panutisysf_resize(fd, &zero);
-	}
 
 	nstreams_t counts = nstream();
 
@@ -130,7 +117,7 @@ int main(int argc, char** argv) {
 	}
 
 	for (int s = 0; s < counts.in; s++) {
-		if (out_stream(fd, s) != 0) {
+		if (out_stream(file, s) != 0) {
 			printf("pcrutils: out: could not write %s from the in streams\n", path);
 			failed = 1;
 			break;
@@ -138,6 +125,9 @@ int main(int argc, char** argv) {
 	}
 
 done:
-	handle_close(fd);
+	if (fclose(file) != 0) {
+		failed = 1;
+	}
+
 	return failed ? -1 : 0;
 }

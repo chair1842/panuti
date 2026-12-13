@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
+#include <panuti/errno.h>
 #include <panuti/handle.h>
 #include <panuti/seek.h>
 #include <panuti/stream.h>
@@ -9,6 +11,28 @@
 #include "internal.h"
 
 static FILE* stdio_files;
+
+int stdio_errno(int err) {
+	switch ((int32_t)err) {
+		case PANUTIERRNO_NOTFOUND:
+			return ENOENT;
+		case PANUTIERRNO_EXISTS:
+			return EEXIST;
+		case PANUTIERRNO_NOMEM:
+			return ENOMEM;
+		case PANUTIERRNO_BADFD:
+			return EBADF;
+		case PANUTIERRNO_NOFDS:
+			return EMFILE;
+		case PANUTIERRNO_BUSY:
+			return EBUSY;
+		case PANUTIERRNO_INVALIDARG:
+		case PANUTIERRNO_INVALIDADDR:
+			return EINVAL;
+		default:
+			return EIO;
+	}
+}
 
 static int stdio_raw_read(FILE* file, void* data_out, size_t len) {
 	if (file->flags & STDIO_FLAG_STREAM) {

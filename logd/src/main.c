@@ -23,7 +23,7 @@
 #define RETRY_CS 100
 #define OUTPUT_MAX (LOGD_RECORD_MAX + 64)
 
-static int file_fd = -1;
+static FILE* log_file;
 static int pipe_fd = -1;
 
 static char record[LOGD_RECORD_MAX];
@@ -133,6 +133,20 @@ static void console_alert(int fd, char level, const char* data, size_t len) {
 	console_reset(fd);
 }
 
+static bool log_write_all(const char* data, size_t len) {
+	while (len > 0) {
+		size_t wrote = fwrite(data, 1, len, log_file);
+		if (wrote == 0) {
+			return false;
+		}
+
+		data += wrote;
+		len -= wrote;
+	}
+
+	return true;
+}
+
 static bool ensure_dir(const char* path) {
 	mkdir(path);
 
@@ -145,22 +159,12 @@ static bool setup_log(void) {
 		return false;
 	}
 
-	int rc = mkfile(LOGD_LOG_PATH);
-	if (rc != 0 && rc != (int32_t)PANUTIERRNO_EXISTS) {
+	log_file = fopen(LOGD_LOG_PATH, "a");
+	if (!log_file) {
 		return false;
 	}
 
-	int fd = handle_open(LOGD_LOG_PATH);
-	if (fd < 0) {
-		return false;
-	}
-
-	if (handle_seek(fd, 0, SEEK_END) != 0) {
-		handle_close(fd);
-		return false;
-	}
-
-	file_fd = fd;
+	setbuf(log_file, nullptr);
 	return true;
 }
 
@@ -238,9 +242,13 @@ static void emit_record(
 	sink_text(&sink, message, message_len);
 	sink_putc('\n', &sink);
 
-	if (file_fd < 0 || !write_all(file_fd, line, sink.len)) {
+	if (!log_file || !log_write_all(line, sink.len)) {
 		logd_diag('E', "could not write log file");
-		file_fd = -1;
+		if (log_file) {
+			fclose(log_file);
+			log_file = nullptr;
+		}
+		
 		return;
 	}
 
@@ -362,7 +370,7 @@ static void drain_pipe(void) {
 
 int main(void) {
 	for (;;) {
-		if (file_fd < 0) {
+		if (!log_file) {
 			setup_log();
 		}
 
@@ -370,7 +378,7 @@ int main(void) {
 			setup_pipe();
 		}
 
-		if (file_fd < 0 || pipe_fd < 0) {
+		if (!log_file || pipe_fd < 0) {
 			sleep(RETRY_CS);
 			continue;
 		}

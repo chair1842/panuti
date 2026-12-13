@@ -139,6 +139,8 @@ stdio/ftell.o \
 stdio/setbuf.o \
 stdio/stderr.o \
 stdio/internal.o \
+stdio/ferror.o \
+stdio/clearerr.o \
 
 OBJS=\
 $(FREEOBJS) \

@@ -40,6 +40,7 @@ typedef struct {
 } stdio_vfprintf_state_t;
 
 bool stdio_mode_parse(const char* mode, unsigned* flags);
+int stdio_errno(int err);
 FILE* stdio_file_alloc(int fd, unsigned flags);
 void stdio_unregister(FILE* file);
 int stdio_flush(FILE* file);

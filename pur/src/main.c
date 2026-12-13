@@ -7,7 +7,6 @@
 #include "run.h"
 
 #include <panuti/errno.h>
-#include <panuti/handle.h>
 #include <panuti/stream.h>
 #include <panuti/syscall/syscallsf.h>
 
@@ -112,16 +111,15 @@ static bool skip_line(const char* s) {
 
 // read a script a chunk at a time and run each newline-terminated line. the
 // line buffer is shared with the prompt, but a script returns before the
-// prompt is reached, so the two never overlap.
 static int run_script(const char* path) {
-	int fd = handle_open(path);
-	if (fd < 0) {
+	FILE* file = fopen(path, "r");
+	if (!file) {
 		printf("pur: could not open script '%s'\n", path);
 		return 1;
 	}
 
 	if (line_reserve(PUR_LINE_INIT) != 0) {
-		handle_close(fd);
+		fclose(file);
 		printf("pur: out of memory\n");
 		return 1;
 	}
@@ -132,8 +130,8 @@ static int run_script(const char* path) {
 	int rc = 0;
 
 	while (1) {
-		int n = handle_read(fd, chunk, sizeof(chunk));
-		if (n < 0) {
+		size_t n = fread(chunk, 1, sizeof(chunk), file);
+		if (ferror(file)) {
 			printf("pur: could not read script '%s'\n", path);
 			rc = 1;
 			break;
@@ -143,7 +141,7 @@ static int run_script(const char* path) {
 			break;
 		}
 
-		for (int i = 0; i < n; i++) {
+		for (size_t i = 0; i < n; i++) {
 			if (chunk[i] == '\n') {
 				line[used] = '\0';
 				used = 0;
@@ -185,7 +183,7 @@ static int run_script(const char* path) {
 		}
 	}
 
-	handle_close(fd);
+	fclose(file);
 	return rc != 0 ? rc : (status & 0xff);
 }
 

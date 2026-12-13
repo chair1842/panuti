@@ -363,31 +363,26 @@ load_status_t load(const char* path) {
 		return LOAD_EOOM;
 	}
 
-	int fd = handle_open(path);
-	if (fd < 0) {
+	FILE* file = fopen(path, "r");
+	if (!file) {
 		free(data);
 		return LOAD_EIO;
 	}
 
 	size_t b = 0;
 	while (b < size) {
-		int n = handle_read(fd, data + b, size - b);
-		if (n < 0) {
-			handle_close(fd);
-			free(data);
-			return LOAD_EIO;
-		}
-
+		size_t n = fread(data + b, 1, size - b, file);
 		if (n == 0) {
 			break;
 		}
 
-		b += (size_t)n;
+		b += n;
 	}
 
-	handle_close(fd);
+	int read_failed = ferror(file);
+	fclose(file);
 
-	if (b < size) {
+	if (read_failed || b < size) {
 		free(data);
 		return LOAD_EIO;
 	}
@@ -434,17 +429,17 @@ load_status_t load(const char* path) {
 	return LOAD_OK;
 }
 
-static bool write_all(int fd, const void* data, size_t len) {
+static bool write_all(FILE* file, const void* data, size_t len) {
 	const char* p = data;
 	size_t off = 0;
 
 	while (off < len) {
-		int w = handle_write(fd, p + off, len - off);
-		if (w <= 0) {
+		size_t w = fwrite(p + off, 1, len - off, file);
+		if (w == 0) {
 			return false;
 		}
 
-		off += (size_t)w;
+		off += w;
 	}
 
 	return true;
@@ -467,17 +462,8 @@ bool save(const char* path) {
 		}
 	}
 
-	int fd = handle_open(tmp);
-	if (fd < 0) {
-		free(tmp);
-		return false;
-	}
-
-	uint64_t zero = 0;
-
-	if (panutisysf_resize(fd, &zero) < 0) {
-		handle_close(fd);
-		panutisysf_unlink(tmp);
+	FILE* file = fopen(tmp, "w");
+	if (!file) {
 		free(tmp);
 		return false;
 	}
@@ -486,16 +472,18 @@ bool save(const char* path) {
 
 	for (int i = 0; i < EGG.nlines && ok; i++) {
 		if (EGG.lines[i].len > 0) {
-			ok = write_all(fd, EGG.lines[i].string, (size_t)EGG.lines[i].len);
+			ok = write_all(file, EGG.lines[i].string, (size_t)EGG.lines[i].len);
 		}
 
 		if (ok && (i + 1 < EGG.nlines || EGG.trailing_nl)) {
 			char nl = '\n';
-			ok = write_all(fd, &nl, 1);
+			ok = write_all(file, &nl, 1);
 		}
 	}
 
-	handle_close(fd);
+	if (fclose(file) != 0) {
+		ok = false;
+	}
 
 	if (ok) {
 		ok = panutisysf_rename(tmp, path) == 0;

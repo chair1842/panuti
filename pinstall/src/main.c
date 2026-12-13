@@ -450,7 +450,7 @@ static uint8_t* load_grubboot(size_t* size_out) {
 	uint8_t* data;
 	size_t size;
 	size_t done;
-	int fd;
+	FILE* file;
 
 	if (stat(GRUBBOOT_PATH, &entry) != 0) {
 		printf("pinstall: could not find %s\n", GRUBBOOT_PATH);
@@ -469,8 +469,8 @@ static uint8_t* load_grubboot(size_t* size_out) {
 		return nullptr;
 	}
 
-	fd = handle_open(GRUBBOOT_PATH);
-	if (fd < 0) {
+	file = fopen(GRUBBOOT_PATH, "r");
+	if (!file) {
 		printf("pinstall: could not open %s\n", GRUBBOOT_PATH);
 		free(data);
 		return nullptr;
@@ -479,24 +479,19 @@ static uint8_t* load_grubboot(size_t* size_out) {
 	done = 0;
 	while (done < size) {
 		size_t chunk = size - done;
-		int n;
+		size_t n = fread(data + done, 1, chunk, file);
 
-		if (chunk > 65536) {
-			chunk = 65536;
-		}
-
-		n = handle_read(fd, data + done, chunk);
-		if (n <= 0) {
+		if (n == 0 || ferror(file)) {
 			printf("pinstall: could not read %s\n", GRUBBOOT_PATH);
-			handle_close(fd);
+			fclose(file);
 			free(data);
 			return nullptr;
 		}
 
-		done += (size_t)n;
+		done += n;
 	}
 
-	handle_close(fd);
+	fclose(file);
 
 	if (data[MBR_SIGNATURE_OFFSET] != 0x55 || data[MBR_SIGNATURE_OFFSET + 1] != 0xAA) {
 		printf("pinstall: %s is not a GRUB boot image\n", GRUBBOOT_PATH);

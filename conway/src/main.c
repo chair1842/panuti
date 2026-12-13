@@ -341,16 +341,16 @@ static int init_random(void) {
 	return 0;
 }
 
-static bool write_all(int fd, const char* data, size_t len) {
+static bool write_all(FILE* file, const char* data, size_t len) {
 	size_t off = 0;
 
 	while (off < len) {
-		int w = handle_write(fd, data + off, len - off);
-		if (w <= 0) {
+		size_t w = fwrite(data + off, 1, len - off, file);
+		if (w == 0) {
 			return false;
 		}
 
-		off += (size_t)w;
+		off += w;
 	}
 
 	return true;
@@ -516,36 +516,27 @@ static void render_fb(void) {
 }
 
 static int save_state(const char* path) {
-	if (!nexist(path)) {
-		if (panutisysf_mkfile(path) < 0) {
-			return -1;
-		}
-	}
-
-	int fd = handle_open(path);
-	if (fd < 0) {
-		return -1;
-	}
-
-	uint64_t zero = 0;
-	if (panutisysf_resize(fd, &zero) < 0) {
-		handle_close(fd);
+	FILE* file = fopen(path, "w");
+	if (!file) {
 		return -1;
 	}
 
 	size_t text_len = (size_t)board_h * ((size_t)board_w + 1);
 	char* text = malloc(text_len);
 	if (!text) {
-		handle_close(fd);
+		fclose(file);
 		return -1;
 	}
 
 	life_format(cur, text, board_w, board_h);
 
-	bool ok = write_all(fd, text, text_len);
+	bool ok = write_all(file, text, text_len);
 	free(text);
 
-	handle_close(fd);
+	if (fclose(file) != 0) {
+		ok = false;
+	}
+
 	return ok ? 0 : -1;
 }
 

@@ -52,17 +52,17 @@ static char* join_path(const char* dir, const char* name) {
 	return out;
 }
 
-static int write_all(int fd, const char* data, size_t len) {
+static int write_all(FILE* file, const char* data, size_t len) {
 	size_t done = 0;
 
 	while (done < len) {
-		int n = handle_write(fd, data + done, len - done);
+		size_t n = fwrite(data + done, 1, len - done, file);
 
-		if (n <= 0) {
+		if (n == 0) {
 			return -1;
 		}
 
-		done += (size_t)n;
+		done += n;
 	}
 
 	return 0;
@@ -122,8 +122,8 @@ static int ensure_parents(const char* path) {
 
 static int copy_file(const char* src, const char* dst, size_t size, copy_status_fn on_file, void* user) {
 	dirent_entry_t entry;
-	int in;
-	int out;
+	FILE* in;
+	FILE* out;
 	int failed = 0;
 	char buf[COPY_BUFSIZE];
 
@@ -148,31 +148,23 @@ static int copy_file(const char* src, const char* dst, size_t size, copy_status_
 		return -1;
 	}
 
-	in = handle_open(src);
-	if (in < 0) {
+	in = fopen(src, "r");
+	if (!in) {
 		copy_error("could not open the source", src, dst);
 		return -1;
 	}
 
-	out = handle_open(dst);
-	if (out < 0) {
-		mkfile(dst);
-		out = handle_open(dst);
-	}
-
-	if (out < 0) {
+	out = fopen(dst, "w");
+	if (!out) {
 		copy_error("could not open the destination", src, dst);
-		handle_close(in);
+		fclose(in);
 		return -1;
 	}
 
-	uint64_t zero = 0;
-	panutisysf_resize(out, &zero);
-
 	for (;;) {
-		int n = handle_read(in, buf, sizeof(buf));
+		size_t n = fread(buf, 1, sizeof(buf), in);
 
-		if (n < 0) {
+		if (ferror(in)) {
 			copy_error("could not read the source", src, dst);
 			failed = 1;
 			break;
@@ -182,15 +174,19 @@ static int copy_file(const char* src, const char* dst, size_t size, copy_status_
 			break;
 		}
 
-		if (write_all(out, buf, (size_t)n) != 0) {
+		if (write_all(out, buf, n) != 0) {
 			copy_error("could not write the destination", src, dst);
 			failed = 1;
 			break;
 		}
 	}
 
-	handle_close(in);
-	handle_close(out);
+	fclose(in);
+
+	if (fclose(out) != 0) {
+		copy_error("could not write the destination", src, dst);
+		failed = 1;
+	}
 
 	if (failed) {
 		return -1;

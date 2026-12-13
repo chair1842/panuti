@@ -1,10 +1,8 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
-
-#include <panuti/errno.h>
-#include <panuti/handle.h>
 #include <panuti/stream.h>
 #include <pcrutils/pcrutils.h>
 
@@ -61,9 +59,9 @@ static int copy_in(int no_streams) {
 }
 
 static int copy_file(int no_streams, const char* path) {
-	int fd = handle_open(path);
-	if (fd < 0) {
-		if (fd == (int)PANUTIERRNO_NOTFOUND) {
+	FILE* file = fopen(path, "r");
+	if (!file) {
+		if (errno == ENOENT) {
 			printf("pcrutils: cat: %s: no such file\n", path);
 		} else {
 			printf("pcrutils: cat: %s: could not open the file\n", path);
@@ -76,8 +74,8 @@ static int copy_file(int no_streams, const char* path) {
 	char buf[CAT_BUFSZ];
 
 	for (;;) {
-		int n = handle_read(fd, buf, sizeof(buf));
-		if (n < 0) {
+		size_t n = fread(buf, 1, sizeof(buf), file);
+		if (ferror(file)) {
 			printf("pcrutils: cat: %s: could not read the file\n", path);
 			failed = 1;
 			break;
@@ -87,7 +85,7 @@ static int copy_file(int no_streams, const char* path) {
 			break;
 		}
 
-		if (pcr_output(no_streams, buf, (size_t)n, only_out0) != 0) {
+		if (pcr_output(no_streams, buf, n, only_out0) != 0) {
 			printf("pcrutils: cat: %s: could not write to the out streams\n", path);
 			failed = 1;
 			break;
@@ -97,7 +95,7 @@ static int copy_file(int no_streams, const char* path) {
 		had_output = true;
 	}
 
-	handle_close(fd);
+	fclose(file);
 	return failed ? -1 : 0;
 }
 

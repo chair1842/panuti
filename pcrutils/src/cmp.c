@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
-#include <panuti/errno.h>
-#include <panuti/handle.h>
 #include <pcrutils/pcrutils.h>
 
 #define CMP_BUFSZ 128
@@ -55,18 +54,16 @@ int main(int argc, char** argv) {
 	const char* patha = argv[first];
 	const char* pathb = argv[first + 1];
 
-	int fa = handle_open(patha);
-	if (fa < 0) {
-		printf("pcrutils: cmp: %s: %s\n", patha,
-		       fa == (int)PANUTIERRNO_NOTFOUND ? "no such file" : "could not open it");
+	FILE* fa = fopen(patha, "r");
+	if (!fa) {
+		printf("pcrutils: cmp: %s: %s\n", patha, errno == ENOENT ? "no such file" : "could not open it");
 		return -1;
 	}
 
-	int fb = handle_open(pathb);
-	if (fb < 0) {
-		printf("pcrutils: cmp: %s: %s\n", pathb,
-		       fb == (int)PANUTIERRNO_NOTFOUND ? "no such file" : "could not open it");
-		handle_close(fa);
+	FILE* fb = fopen(pathb, "r");
+	if (!fb) {
+		printf("pcrutils: cmp: %s: %s\n", pathb, errno == ENOENT ? "no such file" : "could not open it");
+		fclose(fa);
 		return -1;
 	}
 
@@ -79,33 +76,33 @@ int main(int argc, char** argv) {
 
 	while (na > 0 || nb > 0 || result >= 0) {
 		if (na == 0) {
-			int n = handle_read(fa, bufa, sizeof(bufa));
-			if (n < 0) {
+			size_t n = fread(bufa, 1, sizeof(bufa), fa);
+			if (ferror(fa)) {
 				printf("pcrutils: cmp: could not read %s\n", patha);
 				result = -1;
 				break;
 			}
-			na = (size_t)n;
+			
+			na = n;
 		}
 
 		if (nb == 0) {
-			int n = handle_read(fb, bufb, sizeof(bufb));
-			if (n < 0) {
+			size_t n = fread(bufb, 1, sizeof(bufb), fb);
+			if (ferror(fb)) {
 				printf("pcrutils: cmp: could not read %s\n", pathb);
 				result = -1;
 				break;
 			}
-			nb = (size_t)n;
+			
+			nb = n;
 		}
 
 		if (na == 0 || nb == 0) {
 			if (na != nb) {
-				printf("%s on %s at byte %lu\n",
-				       na == 0 ? patha : pathb,
-				       na == 0 ? "EOF" : "EOF",
-				       off);
+				printf("%s on %s at byte %lu\n", na == 0 ? patha : pathb, na == 0 ? "EOF" : "EOF", off);
 				result = -1;
 			}
+			
 			break;
 		}
 
@@ -118,6 +115,7 @@ int main(int argc, char** argv) {
 				result = -1;
 				break;
 			}
+			
 			i++;
 		}
 
@@ -137,7 +135,7 @@ int main(int argc, char** argv) {
 		}
 	}
 
-	handle_close(fa);
-	handle_close(fb);
+	fclose(fa);
+	fclose(fb);
 	return result == 0 ? 0 : -1;
 }

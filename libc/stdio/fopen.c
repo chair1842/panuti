@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <panuti/handle.h>
 #include <panuti/seek.h>
 #include <panuti/syscall/syscallsf.h>
@@ -9,11 +10,13 @@
 
 FILE* fopen(const char* restrict path, const char* restrict mode) {
 	if (!path || !mode) {
+		errno = EINVAL;
 		return nullptr;
 	}
 
 	unsigned flags;
 	if (!stdio_mode_parse(mode, &flags)) {
+		errno = EINVAL;
 		return nullptr;
 	}
 
@@ -24,6 +27,7 @@ FILE* fopen(const char* restrict path, const char* restrict mode) {
 	}
 
 	if (fd < 0) {
+		errno = stdio_errno(fd);
 		return nullptr;
 	}
 
@@ -39,6 +43,7 @@ FILE* fopen(const char* restrict path, const char* restrict mode) {
 
 	if (!file) {
 		handle_close(fd);
+		errno = ENOMEM;
 		return nullptr;
 	}
 

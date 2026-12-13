@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,29 +72,25 @@ static int copy_file(const char* src, const char* dst) {
 		return -1;
 	}
 
-	int in = handle_open(src);
-	if (in < 0) {
-		report_copy(src, dst, in == (int)PANUTIERRNO_NOTFOUND ? "no such source" : "could not open the source");
+	FILE* in = fopen(src, "r");
+	if (!in) {
+		report_copy(src, dst, errno == ENOENT ? "no such source" : "could not open the source");
 		return -1;
 	}
 
-	int out = pcr_open_or_create(dst);
-	if (out < 0) {
-		report_copy(src, dst, out == (int)PANUTIERRNO_NOTFOUND ? "no such place to put it" : "could not open the destination");
-		handle_close(in);
+	FILE* out = fopen(dst, "w");
+	if (!out) {
+		report_copy(src, dst, errno == ENOENT ? "no such place to put it" : "could not open the destination");
+		fclose(in);
 		return -1;
 	}
-
-	// a fresh copy always wipes an existing destination
-	uint64_t zero = 0;
-	panutisysf_resize(out, &zero);
 
 	int failed = 0;
 	char buf[CP_BUFSZ];
 
 	for (;;) {
-		int n = handle_read(in, buf, sizeof(buf));
-		if (n < 0) {
+		size_t n = fread(buf, 1, sizeof(buf), in);
+		if (ferror(in)) {
 			report_copy(src, dst, "could not read the source");
 			failed = 1;
 			break;
@@ -103,15 +100,29 @@ static int copy_file(const char* src, const char* dst) {
 			break;
 		}
 
-		if (pcr_handle_write_all(out, buf, (size_t)n) != 0) {
-			report_copy(src, dst, "could not write the destination");
-			failed = 1;
+		size_t done = 0;
+		while (done < n) {
+			size_t w = fwrite(buf + done, 1, n - done, out);
+			if (w == 0 || ferror(out)) {
+				report_copy(src, dst, "could not write the destination");
+				failed = 1;
+				break;
+			}
+
+			done += w;
+		}
+
+		if (failed) {
 			break;
 		}
 	}
 
-	handle_close(in);
-	handle_close(out);
+	fclose(in);
+	if (fclose(out) != 0) {
+		report_copy(src, dst, "could not write the destination");
+		failed = 1;
+	}
+
 	return failed ? -1 : 0;
 }
 

@@ -41,6 +41,8 @@ FILE* fopen(const char* __restrict, const char* __restrict);
 FILE* fdopen(int, const char*);
 int fclose(FILE*);
 int feof(FILE*);
+int ferror(FILE*);
+void clearerr(FILE*);
 size_t fread(void* __restrict, size_t, size_t, FILE* __restrict);
 size_t fwrite(const void* __restrict, size_t, size_t, FILE* __restrict);
 int fseek(FILE*, long, int);

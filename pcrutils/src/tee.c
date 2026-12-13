@@ -1,14 +1,11 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
-#include <panuti/errno.h>
-#include <panuti/handle.h>
 #include <panuti/stream.h>
-#include <panuti/syscall/syscallsf.h>
 #include <pcrutils/pcrutils.h>
-#include <panuti/seek.h>
 
 #define TEE_BUFSZ 128
 #define TEE_MAXFILES 8
@@ -72,27 +69,19 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	int fds[TEE_MAXFILES];
+	FILE* files[TEE_MAXFILES];
 	int opened = 0;
 	int failed = 0;
 
 	for (int i = first; i < argc; i++) {
-		int fd = pcr_open_or_create(argv[i]);
-		if (fd < 0) {
-			printf("pcrutils: tee: %s: %s\n", argv[i],
-			       fd == (int)PANUTIERRNO_NOTFOUND ? "no such path" : "could not open it");
+		FILE* file = fopen(argv[i], append_mode ? "a" : "w");
+		if (!file) {
+			printf("pcrutils: tee: %s: %s\n", argv[i], errno == ENOENT ? "no such path" : "could not open it");
 			failed = 1;
 			break;
 		}
 
-		if (append_mode) {
-			handle_seek(fd, 0, SEEK_END);
-		} else {
-			uint64_t zero = 0;
-			panutisysf_resize(fd, &zero);
-		}
-
-		fds[opened++] = fd;
+		files[opened++] = file;
 	}
 
 	char buf[TEE_BUFSZ];
@@ -110,16 +99,29 @@ int main(int argc, char** argv) {
 		}
 
 		for (int i = 0; i < opened; i++) {
-			if (pcr_handle_write_all(fds[i], buf, (size_t)n) != 0) {
-				printf("pcrutils: tee: could not write to a file\n");
-				failed = 1;
+			size_t done = 0;
+
+			while (done < (size_t)n) {
+				size_t w = fwrite(buf + done, 1, (size_t)n - done, files[i]);
+				if (w == 0 || ferror(files[i])) {
+					printf("pcrutils: tee: could not write to a file\n");
+					failed = 1;
+					break;
+				}
+
+				done += w;
+			}
+
+			if (failed) {
 				break;
 			}
 		}
 	}
 
 	for (int i = 0; i < opened; i++) {
-		handle_close(fds[i]);
+		if (fclose(files[i]) != 0) {
+			failed = 1;
+		}
 	}
 
 	return failed ? -1 : 0;

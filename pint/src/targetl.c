@@ -328,25 +328,26 @@ bool load_targets(void) {
 			continue;
 		}
 
-		int fd = handle_open(path);
-		if (fd < 0) {
+		FILE* file = fopen(path, "r");
+		if (!file) {
 			free(data);
 			continue;
 		}
 
 		size_t b = 0;
 		while (b < st.size) {
-			int n = handle_read(fd, data + b, st.size - b);
-			if (n <= 0) {
+			size_t n = fread(data + b, 1, st.size - b, file);
+			if (n == 0) {
 				break;
 			}
 
-			b += (size_t)n;
+			b += n;
 		}
 
-		handle_close(fd);
+		int read_failed = ferror(file);
+		fclose(file);
 
-		if (b < st.size) {
+		if (read_failed || b < st.size) {
 			free(data);
 			continue;
 		}

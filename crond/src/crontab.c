@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <panuti/handle.h>
 #include <panuti/process.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -332,8 +333,8 @@ void crond_jobs_clear(void) {
 bool crond_load_crontab(void) {
 	crond_jobs_clear();
 
-	int fd = handle_open(CRONTAB_PATH);
-	if (fd < 0) {
+	FILE* file = fopen(CRONTAB_PATH, "r");
+	if (!file) {
 		return false;
 	}
 
@@ -355,8 +356,8 @@ bool crond_load_crontab(void) {
 			cap = next;
 		}
 
-		int n = handle_read(fd, text + len, cap - len - 1);
-		if (n < 0) {
+		size_t n = fread(text + len, 1, cap - len - 1, file);
+		if (ferror(file)) {
 			ok = false;
 			break;
 		}
@@ -365,10 +366,10 @@ bool crond_load_crontab(void) {
 			break;
 		}
 
-		len += (size_t)n;
+		len += n;
 	}
 
-	handle_close(fd);
+	fclose(file);
 
 	if (!ok) {
 		free(text);
