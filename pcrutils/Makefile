@@ -49,7 +49,9 @@ $(LIB): $(LIBOBJS)
 # only searched for what is still undefined at that point
 $(BUILDDIR)/%: src/%.c $(LIB)
 	@mkdir -p $(BUILDDIR)
-	$(CC) -std=gnu23 $(CFLAGS) $(CPPFLAGS) -o $@ $< $(LIB) $(LDFLAGS)
+	$(CC) -std=gnu23 $(CFLAGS) $(CPPFLAGS) -o $@ $< $(LIB) $(LDFLAGS) $(LIBS)
+
+$(BUILDDIR)/ping: LIBS += -ldnsd
 
 clean:
 	rm -rf $(BUILDDIR)

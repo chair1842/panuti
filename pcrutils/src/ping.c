@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
+#include <dnsd/dnsd.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -22,8 +23,7 @@
 
 static const char HELP[] =
 	"ping - a pcrutils utility\n\n"
-	"ping sends ICMP echo requests to an IPv4 address and reports the replies\n"
-	"the address has to be a dotted quad, ping has no name lookup\n"
+	"ping sends ICMP echo requests to an IPv4 host and reports the replies\n"
 	"waiting for a reply blocks; there is no timeout\n\n"
 	"usage:\n"
 	"  ping [-c count] [-i interval] [-s size] host\n\n"
@@ -195,6 +195,14 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
+	char address[DNSD_IP_MAX];
+	int rc = dnsd_resolve(args.host, address);
+
+	if (rc != DNSD_OK) {
+		printf("pcrutils: ping: %s: %s\n", args.host, dnsd_strerror(rc));
+		return -1;
+	}
+
 	net_t* net = net_ip_clone();
 
 	if (!net) {
@@ -202,8 +210,8 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	if (!net_ip_connect(net, "icmp", args.host)) {
-		printf("pcrutils: ping: '%s' is not a valid ipv4 address\n", args.host);
+	if (!net_ip_connect(net, "icmp", address)) {
+		printf("pcrutils: ping: could not connect to %s\n", address);
 		net_hangup(net);
 		return -1;
 	}
@@ -217,7 +225,7 @@ int main(int argc, char** argv) {
 	long max_cs = 0;
 	long long sum_cs = 0;
 
-	printf("PING %s: %ld data bytes\n", args.host, args.size);
+	printf("PING %s (%s): %ld data bytes\n", args.host, address, args.size);
 
 	for (long seq = 1; args.count == 0 || seq <= args.count; seq++) {
 		long before;
@@ -264,7 +272,7 @@ int main(int argc, char** argv) {
 
 		sum_cs += rtt;
 
-		printf("%zu bytes from %s: seq=%ld time=%ld ms\n", total, args.host, seq, rtt * 10);
+		printf("%zu bytes from %s: seq=%ld time=%ld ms\n", total, address, seq, rtt * 10);
 
 		if (args.count != 0 && seq >= args.count) {
 			break;
