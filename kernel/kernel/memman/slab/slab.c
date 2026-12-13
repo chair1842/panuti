@@ -40,15 +40,11 @@ static kmallocCache_t caches[] = {
 };
 
 #define NUM_CACHES (sizeof(caches) / sizeof(caches[0]))
-
-// Allocations larger than a page: vmalloc_pages() hands out the first page as
-// a header (magic + page count) and kmalloc returns base + PAGE_SIZE, which is
-// still page-aligned so any alignment request up to PAGE_SIZE is satisfied.
-// The registry below maps each returned pointer back to its range at kfree()
-// time; slab objects are never page-aligned and single-page vmalloc_pg()
-// allocations carry no header, so an exact match here is unambiguous.
 #define BIG_ALLOC_MAGIC 0xB10CA110
-#define MAX_BIG_ALLOCS 64
+
+// expanded from 64 to 256 as a band-aid solution,
+// TODO: make this dynamic (how)
+#define MAX_BIG_ALLOCS 256
 
 typedef struct {
 	uint32_t magic;
