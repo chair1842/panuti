@@ -194,7 +194,8 @@ kernel/net/net.o \
 kernel/net/probe.o \
 kernel/net/netfs.o \
 kernel/net/tcp.o \
-kernel/net/udp.o 
+kernel/net/udp.o \
+kernel/net/ip.o 
 
 OBJS=\
 $(ARCHDIR)/crti.o \
