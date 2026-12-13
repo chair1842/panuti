@@ -41,7 +41,7 @@ so moral of the story is to not mount at foot.
 - ~~internet (so fucking vague)~~
 - ~~SATA/AHCI~~
 
-i hope i get more shit to work on other than these. like side studs or something.
+the roadmap's done, but I wanna work on more stuff
 
 ## Projects
 
