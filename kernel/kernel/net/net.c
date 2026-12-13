@@ -16,7 +16,6 @@
 #include <netif/ethernet.h>
 #include <string.h>
 #include <lwip/dhcp.h>
-#include "probe.h"
 #include <kernel/memman/slab.h>
 #include "internal.h"
 
@@ -210,7 +209,6 @@ static void net_status(struct netif* netif) {
 	}
 
 	klog(KLOG_INFO, "net: en%u got %s\n", netif->num, ip4addr_ntoa(netif_ip4_addr(netif)));
-	net_probe(netif);
 }
 
 static void net_add_interfaces(void) {
