@@ -17,10 +17,120 @@
 #include <string.h>
 #include <lwip/dhcp.h>
 #include "probe.h"
+#include <kernel/memman/slab.h>
 
 #define NET_RX_BUDGET 32
 
 static struct netif netifs[NIC_MAX];
+
+struct net_request {
+	net_request_fn_t fn;
+	struct net_request* next;
+	wait_queue_t waiter;
+	int result;
+	bool done;
+	uint8_t refs;
+	uint8_t data[] __attribute__((aligned(8)));
+};
+
+static net_request_t* request_head;
+static net_request_t* request_tail;
+static wait_queue_t request_waitq;
+static task_t* net_task;
+
+static void net_request_unref(net_request_t* req) {
+	uint32_t flags = irq_save_disable();
+
+	if (--req->refs == 0) {
+		kfree(req);
+	}
+
+	irq_restore(flags);
+}
+
+int net_call(net_request_fn_t fn, void* data, size_t size) {
+	task_t* self = sched_current();
+	if (!fn || !net_task || !self || self == net_task) {
+		return -1;
+	}
+
+	uint32_t flags = irq_save_disable();
+
+	net_request_t* req = kmalloc(sizeof(*req) + size, 8);
+	if (!req) {
+		irq_restore(flags);
+		return -1;
+	}
+
+	req->fn = fn;
+	req->next = nullptr;
+	req->result = -1;
+	req->done = false;
+	req->refs = 2;
+	wait_queue_init(&req->waiter);
+
+	if (size) {
+		memcpy(req->data, data, size);
+	}
+
+	if (request_tail) {
+		request_tail->next = req;
+	} else {
+		request_head = req;
+	}
+	
+	request_tail = req;
+
+	wait_queue_wake_all(&request_waitq);
+
+	while (!req->done && !self->kill_pending) {
+		wait_entry_t entry;
+
+		wait_entry_init(&entry, self);
+		wait_queue_add(&req->waiter, &entry);
+		task_block(self);
+		wait_queue_remove(&req->waiter, &entry);
+	}
+
+	int result = req->done ? req->result : -1;
+
+	if (req->done && size) {
+		memcpy(data, req->data, size);
+	}
+
+	irq_restore(flags);
+	net_request_unref(req);
+
+	return result;
+}
+
+void net_request_complete(net_request_t* req, int result) {
+	uint32_t flags = irq_save_disable();
+
+	req->result = result;
+	req->done = true;
+	wait_queue_wake_all(&req->waiter);
+
+	irq_restore(flags);
+	net_request_unref(req);
+}
+
+static void net_run_requests(void) {
+	uint32_t flags = irq_save_disable();
+
+	net_request_t* req = request_head;
+	request_head = nullptr;
+	request_tail = nullptr;
+
+	irq_restore(flags);
+
+	while (req) {
+		net_request_t* next = req->next;
+
+		req->fn(req, req->data);
+		req = next;
+	}
+}
 
 static err_t net_linkoutput(struct netif* netif, struct pbuf* p) {
 	static uint8_t frame[NIC_MAX_FRAME];
@@ -111,6 +221,12 @@ static void net_sleep(void) {
 	wait_entry_t entries[NIC_MAX];
 	task_t* self = sched_current();
 	uint32_t flags = irq_save_disable();
+	wait_entry_t request_entry;
+
+	if (request_head) {
+		irq_restore(flags);
+		return;
+	}
 
 	for (uint32_t i = 0; nic_get(i); i++) {
 		if (nic_get(i)->pending(nic_get(i))) {
@@ -124,9 +240,14 @@ static void net_sleep(void) {
 		wait_queue_add(nic_get(i)->rx_waitq, &entries[i]);
 	}
 
+	wait_entry_init(&request_entry, self);
+	wait_queue_add(&request_waitq, &request_entry);
+
 	self->wake_at = timer_get_ticks() + 1;
 	task_block(self);
 	self->wake_at = 0;
+
+	wait_queue_remove(&request_waitq, &request_entry);
 
 	for (uint32_t i = 0; nic_get(i); i++) {
 		wait_queue_remove(nic_get(i)->rx_waitq, &entries[i]);
@@ -146,6 +267,7 @@ static void net_thread(void) {
 			}
 		}
 
+		net_run_requests();
 		sys_check_timeouts();
 		net_sleep();
 	}
@@ -164,6 +286,7 @@ int net_init(void) {
 
 	task_set_name(task, "net");
 	task->killable = false;
+	net_task = task;
 
 	return 0;
 }
