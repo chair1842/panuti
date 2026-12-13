@@ -7,7 +7,9 @@
 #include <kernel/serial/uart.h>
 
 #define KLOG_MSG_MAX 256
-#define UART_LOGGING
+
+// uncomment if you are testing and want to see klog
+//#define UART_LOGGING
 
 struct msg_sink {
 	char buf[KLOG_MSG_MAX];
