@@ -10,11 +10,13 @@
 #include <stdio.h>
 #include <string.h>
 #include "internal.h"
+#include <lwip/dns.h>
 
 typedef enum {
 	NETFS_MAC,
 	NETFS_IP,
 	NETFS_GATEWAY,
+	NETFS_DNS,
 	NETFS_LINK,
 	NETFS_KINDS,
 } netfs_kind_t;
@@ -66,6 +68,10 @@ static void netfs_render(net_request_t* req, void* data) {
 		break;
 	case NETFS_GATEWAY:
 		ip4addr_ntoa_r(netif_ip4_gw(netif), addr, sizeof(addr));
+		fctprintf(netfs_putchar, h, "%s\n", addr);
+		break;
+	case NETFS_DNS:
+		ip4addr_ntoa_r(dns_getserver(0), addr, sizeof(addr));
 		fctprintf(netfs_putchar, h, "%s\n", addr);
 		break;
 	case NETFS_LINK:
@@ -128,7 +134,7 @@ static const handle_ops_t netfs_ops = {
 };
 
 void netfs_init(void) {
-	static const char* const names[NETFS_KINDS] = { "mac", "ip", "gateway", "link" };
+	static const char* const names[NETFS_KINDS] = { "mac", "ip", "gateway", "dns", "link" };
 
 	registry_mkdir("/net");
 

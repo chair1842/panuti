@@ -479,6 +479,29 @@ static int nudp_write(void* impl, const void* buf, size_t len) {
 	}
 }
 
+static int nudp_ready(void* impl) {
+	nudp_handle_t* h = impl;
+	if (!h->conn || h->kind != NUDP_DATA) {
+		return -1;
+	}
+
+	nudp_conn_t* c = h->conn;
+	uint32_t flags = irq_save_disable();
+	int ready = c->count || c->hung || !c->connected;
+
+	irq_restore(flags);
+	return ready;
+}
+
+static wait_queue_t* nudp_waitq(void* impl) {
+	nudp_handle_t* h = impl;
+	if (!h->conn || h->kind != NUDP_DATA) {
+		return nullptr;
+	}
+
+	return &h->conn->changed;
+}
+
 static int nudp_close(void* impl, struct task* self) {
 	nudp_handle_t* h = impl;
 	(void)self;
@@ -541,7 +564,8 @@ static const handle_ops_t nudp_file_ops = {
 	.read = nudp_read,
 	.write = nudp_write,
 	.activate = op_not_supported_act,
-	.ready = op_not_supported_rdy,
+	.ready = nudp_ready,
+	.waitq = nudp_waitq,
 	.seek = op_seek_ignore,
 	.close = nudp_close,
 };
