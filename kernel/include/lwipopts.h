@@ -21,6 +21,7 @@
 #define LWIP_ICMP 1
 #define LWIP_RAW 1
 #define LWIP_UDP 1
+#define MEMP_NUM_UDP_PCB 24
 #define LWIP_TCP 1
 #define LWIP_DHCP 1
 #define LWIP_NETIF_STATUS_CALLBACK 1

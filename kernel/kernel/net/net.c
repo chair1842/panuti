@@ -334,6 +334,7 @@ int net_init(void) {
 
 	netfs_init();
 	net_tcp_init();
+	net_udp_init();
 
 	return 0;
 }

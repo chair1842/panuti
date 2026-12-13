@@ -193,7 +193,8 @@ kernel/net/lwip_port.o \
 kernel/net/net.o \
 kernel/net/probe.o \
 kernel/net/netfs.o \
-kernel/net/tcp.o 
+kernel/net/tcp.o \
+kernel/net/udp.o 
 
 OBJS=\
 $(ARCHDIR)/crti.o \
