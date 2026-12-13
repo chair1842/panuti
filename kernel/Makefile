@@ -191,7 +191,8 @@ kernel/memman/filemap.o \
 kernel/drivers/net/nic.o \
 kernel/net/lwip_port.o \
 kernel/net/net.o \
-kernel/net/probe.o
+kernel/net/probe.o \
+kernel/net/netfs.o 
 
 OBJS=\
 $(ARCHDIR)/crti.o \

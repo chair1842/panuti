@@ -18,6 +18,7 @@
 #include <lwip/dhcp.h>
 #include "probe.h"
 #include <kernel/memman/slab.h>
+#include "internal.h"
 
 #define NET_RX_BUDGET 32
 
@@ -160,6 +161,10 @@ static err_t net_netif_init(struct netif* netif) {
 	return ERR_OK;
 }
 
+struct netif* net_get_netif(uint32_t index) {
+	return index < NIC_MAX && netifs[index].state ? &netifs[index] : nullptr;
+}
+
 static void net_status(struct netif* netif) {
 	if (ip4_addr_isany_val(*netif_ip4_addr(netif))) {
 		return;
@@ -287,6 +292,8 @@ int net_init(void) {
 	task_set_name(task, "net");
 	task->killable = false;
 	net_task = task;
+
+	netfs_init();
 
 	return 0;
 }
