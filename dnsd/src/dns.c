@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
 #include "dns.h"
-
 #include <string.h>
 
 #define DNS_HEADER 12

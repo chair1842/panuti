@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
 #include <dnsd/dnsd.h>
-
 #include <panuti/errno.h>
 #include <panuti/handle.h>
 #include <panuti/syscall/syscallsf.h>
@@ -11,6 +10,7 @@
 #include <string.h>
 
 #define REPLY_MAX 64
+#define REPLY_WAIT_CS 2000
 
 typedef struct {
 	char* buf;
