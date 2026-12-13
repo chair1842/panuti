@@ -110,6 +110,18 @@ panuti/pwerop/shutdown.o \
 panuti/handle/hpath.o \
 panuti/stream/spath.o \
 panuti/mmap/mmapf.o \
+panuti/net/tcp_clone.o \
+panuti/net/udp_clone.o \
+panuti/net/ip_clone.o \
+panuti/net/tcp_no.o \
+panuti/net/connect.o \
+panuti/net/ip_connect.o \
+panuti/net/announce.o \
+panuti/net/listen.o \
+panuti/net/read.o \
+panuti/net/write.o \
+panuti/net/hangup.o \
+panuti/net/internal.o \
 
 OBJS=\
 $(FREEOBJS) \
