@@ -98,7 +98,30 @@ for speed with the video display (for lag in framebuffer), use `-vga none -devic
 in `pc` machine in qemu (the default qemu machine):
 
 ```
--device ahci,id=ahci0 -drive id=disk0,file=disk.img,format=raw,if=none -device ide-hd,drive=disk0,bus=ahci0.0
+-device ahci,id=ahci0
 ```
 
-in `q35` machine, sata/ahci is the default so you can use the default intructions 
+then apply this for a disk image:
+
+```
+-drive id=disk0,file=disk.img,format=raw,if=none -device ide-hd,drive=disk0,bus=ahci0.0
+```
+
+for the panuti iso:
+
+```
+-drive id=cd0,file=panuti.iso,media=cdrom,readonly=on,if=none -device ide-cd,drive=cd0,bus=ahci0.1
+```
+
+in `q35` machine, sata/ahci is the default so you can use the default intructions (`q35` doesn't work well unfortunately)
+
+### Internet
+
+Panuti supports the Realtek RTL8139 network card  
+to use it:
+
+```
+-netdev user,id=net0 -device rtl8139,netdev=net0
+```
+
+`/net` will not exist without this
