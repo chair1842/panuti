@@ -71,7 +71,6 @@ static uint8_t* slab_obj(slab_t* slab, uint32_t index) {
 
 static slab_t* slab_create(uint32_t obj_size) {
 	slab_t* slab = (slab_t*)vmalloc_pg();
-	klog(KLOG_INFO, "slab_create: vmalloc_pg returned\n");
 	if (!slab) {
 		kpanic("slab_create: vmalloc_pg returned NULL\n");
 		return nullptr;

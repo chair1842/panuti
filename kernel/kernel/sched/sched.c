@@ -21,10 +21,7 @@ void sched_add(task_t* task) {
     } else {
         task->next = ready_queue->next;
         ready_queue->next = task;
-        klog(KLOG_INFO, "sched_add: ready_queue (%x) next updated to %x\n", ready_queue->pid, ready_queue->next->pid);
     }
-
-    klog(KLOG_INFO, "sched_add: next of task %x is %x\n", task->pid, task->next->pid);
 
     irq_restore(flags);
 }
