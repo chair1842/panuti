@@ -93,6 +93,10 @@ i hope i get more shit to work on other than these. like side studs or something
 
     program for installing panuti to a disk
 
+- [dnsd](dnsd/README.md)
+
+    DNS resolver service
+
 ## Building
 
 go to the build instructions over here:  

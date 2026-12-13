@@ -11,7 +11,7 @@ mkdir -p isodir/install
 
 cat > isodir/pda/pint/targets/default.target << EOF
 kind=group
-requires=pur logd crond
+requires=pur logd crond dnsd
 EOF
 
 cat > isodir/pda/pint/targets/pur.target << EOF
@@ -24,6 +24,13 @@ cat > isodir/pda/pint/targets/logd.target << EOF
 kind=service
 exec=/dkr/usr/bin/logd
 restart=always
+EOF
+
+cat > isodir/pda/pint/targets/dnsd.target << EOF
+kind=service
+exec=/dkr/usr/bin/dnsd
+restart=always
+requires=logd
 EOF
 
 cat > isodir/pda/pint/targets/crond.target << EOF
