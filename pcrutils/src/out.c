@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <panuti/stat.h>
 #include <panuti/stream.h>
 #include <pcrutils/pcrutils.h>
 
@@ -22,8 +21,8 @@ static const char HELP[] =
 	"  -h - prints this help message\n\n"
 	"out is the mirror of in: in reads a file into the out streams, out\n"
 	"reads the in streams into a file. try in a > out b\n"
-	"the file has to already exist, there is no way to create a new one\n"
-	"yet, and with no in streams wired in out has nothing to write\n";
+	"the file is created if it does not exist yet, and with no in streams\n"
+	"wired in out has nothing to write\n";
 
 static int write_all(FILE* file, const char* data, size_t len) {
 	size_t off = 0;
@@ -94,11 +93,6 @@ int main(int argc, char** argv) {
 	}
 
 	const char* path = argv[first];
-
-	if (!nexist(path)) {
-		printf("pcrutils: out: %s: no such file\n", path);
-		return -1;
-	}
 
 	FILE* file = fopen(path, append_mode ? "a" : "w");
 	if (!file) {
