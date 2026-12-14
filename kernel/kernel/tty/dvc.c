@@ -364,6 +364,11 @@ static int tty_path_write(void* impl, const void* buf, size_t len, bool out) {
 		h->tty->rcount = 0;
 		h->tty->rhead = 0;
 		h->tty->rtail = 0;
+		h->tty->ascii_count = 0;
+		h->tty->ascii_head = 0;
+		h->tty->ascii_tail = 0;
+		h->tty->esc_pending = false;
+		h->tty->esc_len = 0;
 		memset(&h->tty->cooked, 0, sizeof(h->tty->cooked));
 	}
 	
