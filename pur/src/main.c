@@ -188,7 +188,6 @@ static int run_script(const char* path) {
 }
 
 int main(int argc, char** argv) {
-	printf("\033[0m\033[2J\033[H");
 	if (argc > 1) {
 		if (strcmp(argv[1], "-v") == 0) {
 			printf("pur 0.2 - the panuti shell\n");
@@ -251,6 +250,8 @@ int main(int argc, char** argv) {
 			return run_script(argv[1]);
 		}
 	}
+
+	printf("\033[0m\033[2J\033[H");
 
 	while (1) {
 		pur_job_reap();
