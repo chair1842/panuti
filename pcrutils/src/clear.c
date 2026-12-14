@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
 	static const char clear[] = "\033[0m\033[2J\033[H";
 	size_t len = sizeof(clear) - 1;
 
-	if (stream_write(0, clear, len)) {
+	if (stream_write(0, clear, len) != (int)len) {
 		printf("pcrutils: clear: write to out0 failed\n");
 		return -1;
 	}
