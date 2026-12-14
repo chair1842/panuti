@@ -135,6 +135,34 @@ static int tty_node_read(void* impl, void* buf, size_t len) {
 		return tty_cooked_read(tty, buf, len);
 	}
 
+	if (tty->mode == TTYM_ASCII) {
+		uint8_t* out = buf;
+		uint32_t flags = irq_save_disable();
+
+		while (tty->ascii_count == 0 && !tty->stop) {
+			wait_entry_t entry;
+			wait_entry_init(&entry, sched_current());
+			wait_queue_add(&tty->rd_wait, &entry);
+			task_block(sched_current());
+			wait_queue_remove(&tty->rd_wait, &entry);
+		}
+
+		if (tty->ascii_count == 0) {
+			irq_restore(flags);
+			return 0;
+		}
+
+		size_t n = 0;
+		while (n < len && tty->ascii_count > 0) {
+			out[n++] = tty->ascii_ring[tty->ascii_head];
+			tty->ascii_head = (tty->ascii_head + 1) % sizeof(tty->ascii_ring);
+			tty->ascii_count--;
+		}
+
+		irq_restore(flags);
+		return (int)n;
+	}
+
 	if (len < sizeof(keypacket_t)) {
 		return -1;
 	}
@@ -175,7 +203,7 @@ static int tty_node_ready(void* impl) {
 	}
 
 	uint32_t flags = irq_save_disable();
-	int ready = tty->rcount > 0;
+	int ready = (tty->mode == TTYM_ASCII) ? (tty->ascii_count > 0) : (tty->rcount > 0);
 	irq_restore(flags);
 
 	return ready ? 1 : 0;
@@ -417,7 +445,15 @@ typedef struct tty_mode_handle {
 } tty_mode_handle_t;
 
 static const char* tty_mode_name(tty_mode_t mode) {
-	return mode == TTYM_RAW ? "raw" : "cooked";
+	switch (mode) {
+		case TTYM_RAW:
+			return "raw";
+		case TTYM_ASCII:
+			return "ascii";
+		case TTYM_COOKED:
+		default:
+			return "cooked";
+	}
 }
 
 static int tty_mode_open(void* impl, void** out_impl) {
@@ -492,6 +528,8 @@ static int tty_mode_write(void* impl, const void* buf, size_t len) {
 		mode = TTYM_RAW;
 	} else if (strcmp(text, "cooked") == 0) {
 		mode = TTYM_COOKED;
+	} else if (strcmp(text, "ascii") == 0) {
+		mode = TTYM_ASCII;
 	} else {
 		return -1;
 	}
@@ -501,6 +539,11 @@ static int tty_mode_write(void* impl, const void* buf, size_t len) {
 	h->tty->rcount = 0;
 	h->tty->rhead = 0;
 	h->tty->rtail = 0;
+	h->tty->ascii_count = 0;
+	h->tty->ascii_head = 0;
+	h->tty->ascii_tail = 0;
+	h->tty->esc_pending = false;
+	h->tty->esc_len = 0;
 	memset(&h->tty->cooked, 0, sizeof(h->tty->cooked));
 	irq_restore(flags);
 	wait_queue_wake_all(&h->tty->rd_wait);
@@ -532,6 +575,138 @@ const handle_ops_t tty_mode_ops = {
 	.ready = op_not_supported_rdy,
 	.seek = op_seek_ignore,
 	.close = tty_mode_close,
+};
+
+// inmode node section
+
+typedef struct tty_inmode_handle {
+	tty_t* tty;
+	size_t pos;
+} tty_inmode_handle_t;
+
+static const char* tty_inmode_name(tty_inmode_t mode) {
+	switch (mode) {
+		case TTY_INMODE_ASCII:
+			return "ascii";
+		case TTY_INMODE_KEYPACKETS:
+		default:
+			return "keypackets";
+	}
+}
+
+static int tty_inmode_open(void* impl, void** out_impl) {
+	tty_t* tty = impl;
+
+	if (!tty_ref(tty)) {
+		return -1;
+	}
+
+	tty_inmode_handle_t* h = kmalloc(sizeof(*h), alignof(tty_inmode_handle_t));
+	if (!h) {
+		tty_unref(tty);
+		return -1;
+	}
+
+	h->tty = tty;
+	h->pos = 0;
+	*out_impl = h;
+
+	return 0;
+}
+
+static int tty_inmode_read(void* impl, void* buf, size_t len) {
+	tty_inmode_handle_t* h = impl;
+	if (!h) {
+		return -1;
+	}
+
+	const char* text = tty_inmode_name(h->tty->in_mode);
+	size_t total = strlen(text);
+
+	if (h->pos >= total) {
+		return 0;
+	}
+
+	size_t avail = total - h->pos;
+	size_t n = avail < len ? avail : len;
+
+	memcpy(buf, text + h->pos, n);
+	h->pos += n;
+
+	return (int)n;
+}
+
+static int tty_inmode_write(void* impl, const void* buf, size_t len) {
+	tty_inmode_handle_t* h = impl;
+	if (!h) {
+		return -1;
+	}
+
+	char text[16];
+	if (len >= sizeof(text)) {
+		return -1;
+	}
+
+	memcpy(text, buf, len);
+	text[len] = '\0';
+
+	while (len > 0) {
+		char c = text[len - 1];
+		if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+			break;
+		}
+		text[--len] = '\0';
+	}
+
+	tty_inmode_t mode;
+	if (strcmp(text, "keypackets") == 0) {
+		mode = TTY_INMODE_KEYPACKETS;
+	} else if (strcmp(text, "ascii") == 0) {
+		mode = TTY_INMODE_ASCII;
+	} else {
+		return -1;
+	}
+
+	uint32_t flags = irq_save_disable();
+	h->tty->in_mode = mode;
+	h->tty->rcount = 0;
+	h->tty->rhead = 0;
+	h->tty->rtail = 0;
+	h->tty->ascii_count = 0;
+	h->tty->ascii_head = 0;
+	h->tty->ascii_tail = 0;
+	h->tty->esc_pending = false;
+	h->tty->esc_len = 0;
+	memset(&h->tty->cooked, 0, sizeof(h->tty->cooked));
+	irq_restore(flags);
+	wait_queue_wake_all(&h->tty->rd_wait);
+	wait_queue_wake_all(&h->tty->wake);
+
+	h->pos = 0;
+	return (int)len;
+}
+
+static int tty_inmode_close(void* impl, struct task* self) {
+	(void)self;
+
+	tty_inmode_handle_t* h = impl;
+	if (!h) {
+		return 0;
+	}
+
+	tty_unref(h->tty);
+	kfree(h);
+	return 0;
+}
+
+const handle_ops_t tty_inmode_ops = {
+	.open = tty_inmode_open,
+	.read = tty_inmode_read,
+	.write = tty_inmode_write,
+	.activate = op_not_supported_act,
+	.ready = op_not_supported_rdy,
+	.seek = op_seek_ignore,
+	.close = tty_inmode_close,
 };
 
 // echo node section

@@ -21,6 +21,7 @@ extern const handle_ops_t tty_node_ops;
 extern const handle_ops_t tty_in_ops;
 extern const handle_ops_t tty_out_ops;
 extern const handle_ops_t tty_mode_ops;
+extern const handle_ops_t tty_inmode_ops;
 extern const handle_ops_t tty_echo_ops;
 extern const handle_ops_t tty_rows_ops;
 extern const handle_ops_t tty_cols_ops;

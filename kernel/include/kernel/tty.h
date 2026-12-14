@@ -18,8 +18,14 @@
 
 typedef enum tty_mode {
 	TTYM_COOKED,
-	TTYM_RAW
+	TTYM_RAW,
+	TTYM_ASCII
 } tty_mode_t;
+
+typedef enum tty_inmode {
+	TTY_INMODE_KEYPACKETS,
+	TTY_INMODE_ASCII
+} tty_inmode_t;
 
 typedef struct tty_cooked {
 	char line[TTY_COOKED_LINE_MAX];
@@ -49,6 +55,12 @@ typedef struct tty {
 	size_t rhead;
 	size_t rtail;
 	size_t rcount;
+
+	uint8_t ascii_ring[TTY_RING * 8];
+	size_t ascii_head;
+	size_t ascii_tail;
+	size_t ascii_count;
+
 	wait_queue_t rd_wait;
 	wait_queue_t wake;
 
@@ -57,9 +69,14 @@ typedef struct tty {
 	volatile bool thread_done;
 	
 	tty_mode_t mode;
+	tty_inmode_t in_mode;
 	bool echo;
 	
 	tty_cooked_t cooked;
+
+	uint8_t esc_buf[16];
+	uint8_t esc_len;
+	bool esc_pending;
 
 	uint32_t rows;
 	uint32_t cols;
