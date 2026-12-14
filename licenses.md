@@ -1,6 +1,6 @@
 # Licenses
 
-There are 14 projects/components inside panuti.
+There are 15 projects/components inside panuti.
 - kernel
 - libc
 - pint
@@ -15,6 +15,7 @@ There are 14 projects/components inside panuti.
 - pinstall
 - dnsd
 - libhttp
+- ttys
 
 There are 5 third-party components
 - uACPI (kernel - acpi)
@@ -43,6 +44,7 @@ The licences for the following projects/components are stated here.
 - pinstall - BSD 3-Clause
 - dnsd - BSD 3-Clause
 - libhttp - BSD 3-Clause
+- ttys - BSD 3-Clause
 
 Third Party
 - uACPI - MIT

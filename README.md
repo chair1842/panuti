@@ -101,6 +101,10 @@ the roadmap's done, but I wanna work on more stuff
 
     HTTP client and server library
 
+- [ttys](ttys/README.md)
+
+    run tty on serial
+
 ## Building
 
 go to the build instructions over here:  
