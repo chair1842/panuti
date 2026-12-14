@@ -13,6 +13,7 @@
 static const char HELP[] =
 	"uget - a pcrutils utility\n\n"
 	"uget fetches a webpage from an http URL or a host and writes the response body to out0\n\n"
+	"transport errors and non-2xx responses are reported and uget exits with an error\n\n"
 	"usage:\n"
 	"  uget [-p port] target\n\n"
 	"args:\n"
@@ -163,6 +164,18 @@ int main(int argc, char** argv) {
 	int rc = http_get(url, &response);
 	if (rc != HTTP_OK) {
 		printf("pcrutils: uget: %s: %s\n", url, http_strerror(rc));
+		return -1;
+	}
+
+	if (response.status < 200 || response.status >= 300) {
+		const char* reason = response.reason;
+
+		if (!reason || !*reason) {
+			reason = http_status_text(response.status);
+		}
+
+		printf("pcrutils: uget: %s: HTTP %d %s\n", url, response.status, reason);
+		http_client_response_free(&response);
 		return -1;
 	}
 
