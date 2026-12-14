@@ -52,6 +52,7 @@ $(BUILDDIR)/%: src/%.c $(LIB)
 	$(CC) -std=gnu23 $(CFLAGS) $(CPPFLAGS) -o $@ $< $(LIB) $(LDFLAGS) $(LIBS)
 
 $(BUILDDIR)/ping: LIBS += -ldnsd
+$(BUILDDIR)/uget: LIBS += -lhttp -ldnsd
 
 clean:
 	rm -rf $(BUILDDIR)
