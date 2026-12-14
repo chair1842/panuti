@@ -97,6 +97,10 @@ the roadmap's done, but I wanna work on more stuff
 
     DNS resolver service
 
+- [libhttp](libhttp/README.md)
+
+    HTTP client and server library
+
 ## Building
 
 go to the build instructions over here:  
