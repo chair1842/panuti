@@ -19,7 +19,7 @@ static bool cmd_info(const char* pkgpath) {
 		return false;
 	}
 
-	printf("\033[37m%s\033[0m\n", info.name);
+	printf("\033[97m%s\033[0m\n", info.name);
 	printf("%s\n\n", info.description);
 	printf("version: %s (pkgver %s)\n", info.version, info.pkgver_str);
 	printf("author: %s\n", info.author);
