@@ -8,7 +8,7 @@
 #define EMBR_INFO_MAX 65536
 #define EMBR_FIELD_MAX 512
 
-typedef struct {
+typedef struct embr_pkginfo {
 	char name[EMBR_FIELD_MAX];
 	char version[EMBR_FIELD_MAX];
 	char pkgver_str[EMBR_FIELD_MAX];

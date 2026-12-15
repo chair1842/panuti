@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "tar.h"
+
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,9 +128,18 @@ static bool valid_magic(const tar_header_t* h) {
 	return false;
 }
 
+const char* embr_tar_normalize_name(const char* name) {
+	while (name[0] == '.' && name[1] == '/') {
+		name += 2;
+	}
+
+	return name;
+}
+
 static bool validate_name(const char* pkgpath, const char* name) {
 	const char* p = name;
 	size_t len = strlen(name);
+
 	if (len == 0) {
 		printf("embr: %s: archive entry has an empty name\n", pkgpath);
 		return false;
@@ -184,14 +194,6 @@ static bool validate_name(const char* pkgpath, const char* name) {
 	return true;
 }
 
-static const char* normalize_name(const char* name) {
-	while (name[0] == '.' && name[1] == '/') {
-		name += 2;
-	}
-
-	return name;
-}
-
 static bool build_name(const tar_header_t* h, char out[EMBR_PATH_MAX], const char* pkgpath) {
 	size_t name_len = field_len(h->name, sizeof(h->name));
 	size_t prefix_len = field_len(h->prefix, sizeof(h->prefix));
@@ -226,6 +228,7 @@ static bool build_name(const tar_header_t* h, char out[EMBR_PATH_MAX], const cha
 
 static bool read_full(FILE* f, void* buf, size_t n, const char* pkgpath, const char* what) {
 	size_t r = fread(buf, 1, n, f);
+
 	if (r != n) {
 		if (ferror(f)) {
 			printf("embr: %s: failed to read %s\n", pkgpath, what);
@@ -254,20 +257,44 @@ static bool skip_bytes(FILE* f, unsigned long long n, const char* pkgpath) {
 	return true;
 }
 
-bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
+static bool read_entry_file(FILE* f, unsigned long long size, char** out_buf, size_t* out_size, const char* pkgpath, const char* what) {
+	char* buf;
+
+	if (size > (unsigned long long)((size_t)-1 - 1)) {
+		printf("embr: %s: %s is too large\n", pkgpath, what);
+		return false;
+	}
+
+	buf = (char*)malloc((size_t)size + 1);
+	if (!buf) {
+		printf("embr: %s: out of memory reading %s\n", pkgpath, what);
+		return false;
+	}
+
+	if (size > 0 && !read_full(f, buf, (size_t)size, pkgpath, what)) {
+		free(buf);
+		return false;
+	}
+
+	buf[size] = '\0';
+	*out_buf = buf;
+	*out_size = (size_t)size;
+	return true;
+}
+
+bool embr_ustar_read_file(const char* pkgpath, const char* wanted, char** out_buf, size_t* out_size) {
 	FILE* f = fopen(pkgpath, "rb");
 	tar_header_t h;
 	int saw_zero = 0;
-	int found = 0;
-	char* info_buf = NULL;
-	size_t info_size = 0;
+	bool found = false;
+
+	*out_buf = NULL;
+	*out_size = 0;
 
 	if (!f) {
 		printf("embr: %s: could not open package\n", pkgpath);
 		return false;
 	}
-
-	embr_pkginfo_init(out);
 
 	while (1) {
 		unsigned char block[512];
@@ -283,7 +310,9 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 			if (ferror(f)) {
 				printf("embr: %s: failed to read tar header\n", pkgpath);
 				fclose(f);
-				free(info_buf);
+				free(*out_buf);
+				*out_buf = NULL;
+				*out_size = 0;
 				return false;
 			}
 
@@ -293,7 +322,6 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 
 			printf("embr: %s: unexpected end of archive\n", pkgpath);
 			fclose(f);
-			free(info_buf);
 			return false;
 		}
 
@@ -309,7 +337,9 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 		if (saw_zero) {
 			printf("embr: %s: malformed archive (unexpected data after zero block)\n", pkgpath);
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
@@ -318,13 +348,17 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 		if (!valid_magic(&h)) {
 			printf("embr: %s: not a valid ustar archive\n", pkgpath);
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
 		if (!parse_octal_ull(h.chksum, sizeof(h.chksum), &chksum, pkgpath, "checksum")) {
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
@@ -332,13 +366,17 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 		if ((unsigned long)chksum != actual) {
 			printf("embr: %s: invalid tar header checksum\n", pkgpath);
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
 		if (!build_name(&h, name, pkgpath)) {
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
@@ -349,87 +387,67 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 
 		if (!parse_octal_ull(h.size, sizeof(h.size), &size, pkgpath, "size")) {
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
-		if (
-			typeflag == 'L' ||
-			typeflag == 'K' ||
-			typeflag == 'x' ||
-			typeflag == 'g' ||
-		    typeflag == '1' ||
-			typeflag == '2' ||
-			typeflag == '3' ||
-			typeflag == '4' ||
-		    typeflag == '6' ||
-			typeflag == '7'
-		) {
+		if (typeflag == 'L' || typeflag == 'K' || typeflag == 'x' || typeflag == 'g' ||
+		    typeflag == '1' || typeflag == '2' || typeflag == '3' || typeflag == '4' ||
+		    typeflag == '6' || typeflag == '7') {
 			printf("embr: %s: unsupported tar entry type '%c' for '%s'\n", pkgpath, typeflag, name);
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
 		if (typeflag != '0' && typeflag != '5') {
-			printf(
-				"embr: %s: unsupported tar entry type '%c' for '%s'\n",
-				pkgpath,
-				typeflag ? typeflag : '?',
-				name
-			);
-			
+			printf("embr: %s: unsupported tar entry type '%c' for '%s'\n", pkgpath, typeflag ? typeflag : '?', name);
 			fclose(f);
-			free(info_buf);
+			free(*out_buf);
+			*out_buf = NULL;
+			*out_size = 0;
 			return false;
 		}
 
 		data_blocks = (size + 511ULL) / 512ULL;
 		skip = data_blocks * 512ULL;
 
-		if (strcmp(normalize_name(name), ".embrpkg.info") == 0) {
+		if (strcmp(embr_tar_normalize_name(name), wanted) == 0) {
 			if (typeflag != '0') {
-				printf("embr: %s: .embrpkg.info must be a regular file\n", pkgpath);
+				printf("embr: %s: %s must be a regular file\n", pkgpath, wanted);
 				fclose(f);
-				free(info_buf);
+				free(*out_buf);
+				*out_buf = NULL;
+				*out_size = 0;
 				return false;
 			}
 
 			if (found) {
-				printf("embr: %s: multiple .embrpkg.info entries\n", pkgpath);
+				printf("embr: %s: multiple %s entries\n", pkgpath, wanted);
 				fclose(f);
-				free(info_buf);
+				free(*out_buf);
+				*out_buf = NULL;
+				*out_size = 0;
 				return false;
 			}
 
-			if (size > EMBR_INFO_MAX) {
-				printf("embr: %s: .embrpkg.info is too large\n", pkgpath);
-				fclose(f);
-				free(info_buf);
-				return false;
-			}
-
-			info_buf = (char*)malloc((size_t)size + 1);
-			if (!info_buf) {
-				printf("embr: %s: out of memory reading .embrpkg.info\n", pkgpath);
+			if (!read_entry_file(f, size, out_buf, out_size, pkgpath, wanted)) {
 				fclose(f);
 				return false;
 			}
 
-			if (size > 0 && !read_full(f, info_buf, (size_t)size, pkgpath, ".embrpkg.info")) {
-				free(info_buf);
-				fclose(f);
-				return false;
-			}
-
-			info_buf[size] = '\0';
-			info_size = (size_t)size;
-			found = 1;
+			found = true;
 
 			if (skip > size) {
 				if (!skip_bytes(f, skip - size, pkgpath)) {
-					free(info_buf);
 					fclose(f);
+					free(*out_buf);
+					*out_buf = NULL;
+					*out_size = 0;
 					return false;
 				}
 			}
@@ -440,7 +458,9 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 		if (skip > 0) {
 			if (!skip_bytes(f, skip, pkgpath)) {
 				fclose(f);
-				free(info_buf);
+				free(*out_buf);
+				*out_buf = NULL;
+				*out_size = 0;
 				return false;
 			}
 		}
@@ -449,16 +469,151 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 	fclose(f);
 
 	if (!found) {
-		printf("embr: %s: missing .embrpkg.info\n", pkgpath);
-		free(info_buf);
+		printf("embr: %s: missing %s\n", pkgpath, wanted);
 		return false;
 	}
 
-	if (!embr_pkginfo_parse(info_buf, info_size, out, pkgpath)) {
-		free(info_buf);
+	return true;
+}
+
+bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
+	char* info_buf = NULL;
+	size_t info_size = 0;
+	bool ok;
+
+	embr_pkginfo_init(out);
+
+	if (!embr_ustar_read_file(pkgpath, ".embrpkg.info", &info_buf, &info_size)) {
 		return false;
 	}
 
+	ok = embr_pkginfo_parse(info_buf, info_size, out, pkgpath);
 	free(info_buf);
+	return ok;
+}
+
+bool embr_ustar_walk(const char* pkgpath, embr_tar_walk_cb cb, void* ctx) {
+	FILE* f = fopen(pkgpath, "rb");
+	tar_header_t h;
+	int saw_zero = 0;
+
+	if (!f) {
+		printf("embr: %s: could not open package\n", pkgpath);
+		return false;
+	}
+
+	while (1) {
+		unsigned char block[512];
+		unsigned long long size = 0;
+		unsigned long long chksum = 0;
+		unsigned long actual;
+		char name[EMBR_PATH_MAX];
+		char typeflag;
+		unsigned long long data_blocks;
+		unsigned long long skip;
+		embr_tar_entry_t entry;
+
+		if (fread(block, 1, sizeof(block), f) != sizeof(block)) {
+			if (ferror(f)) {
+				printf("embr: %s: failed to read tar header\n", pkgpath);
+				fclose(f);
+				return false;
+			}
+
+			if (saw_zero) {
+				break;
+			}
+
+			printf("embr: %s: unexpected end of archive\n", pkgpath);
+			fclose(f);
+			return false;
+		}
+
+		if (is_zero_block(block)) {
+			if (saw_zero) {
+				break;
+			}
+
+			saw_zero = 1;
+			continue;
+		}
+
+		if (saw_zero) {
+			printf("embr: %s: malformed archive (unexpected data after zero block)\n", pkgpath);
+			fclose(f);
+			return false;
+		}
+
+		memcpy(&h, block, sizeof(h));
+
+		if (!valid_magic(&h)) {
+			printf("embr: %s: not a valid ustar archive\n", pkgpath);
+			fclose(f);
+			return false;
+		}
+
+		if (!parse_octal_ull(h.chksum, sizeof(h.chksum), &chksum, pkgpath, "checksum")) {
+			fclose(f);
+			return false;
+		}
+
+		actual = tar_checksum(&h);
+		if ((unsigned long)chksum != actual) {
+			printf("embr: %s: invalid tar header checksum\n", pkgpath);
+			fclose(f);
+			return false;
+		}
+
+		if (!build_name(&h, name, pkgpath)) {
+			fclose(f);
+			return false;
+		}
+
+		typeflag = h.typeflag;
+		if (typeflag == '\0') {
+			typeflag = '0';
+		}
+
+		if (!parse_octal_ull(h.size, sizeof(h.size), &size, pkgpath, "size")) {
+			fclose(f);
+			return false;
+		}
+
+		if (typeflag == 'L' || typeflag == 'K' || typeflag == 'x' || typeflag == 'g' ||
+		    typeflag == '1' || typeflag == '2' || typeflag == '3' || typeflag == '4' ||
+		    typeflag == '6' || typeflag == '7') {
+			printf("embr: %s: unsupported tar entry type '%c' for '%s'\n", pkgpath, typeflag, name);
+			fclose(f);
+			return false;
+		}
+
+		if (typeflag != '0' && typeflag != '5') {
+			printf("embr: %s: unsupported tar entry type '%c' for '%s'\n", pkgpath, typeflag ? typeflag : '?', name);
+			fclose(f);
+			return false;
+		}
+
+		memset(&entry, 0, sizeof(entry));
+		memcpy(entry.name, name, strlen(name) + 1);
+		entry.size = size;
+		entry.typeflag = typeflag;
+
+		if (cb && !cb(&entry, ctx, pkgpath)) {
+			fclose(f);
+			return false;
+		}
+
+		data_blocks = (size + 511ULL) / 512ULL;
+		skip = data_blocks * 512ULL;
+
+		if (skip > 0) {
+			if (!skip_bytes(f, skip, pkgpath)) {
+				fclose(f);
+				return false;
+			}
+		}
+	}
+
+	fclose(f);
 	return true;
 }
