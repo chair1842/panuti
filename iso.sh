@@ -42,6 +42,9 @@ EOF
 
 touch isodir/pda/crontab
 
+# this is for testing, remove when embr works
+cp testpkg.embrpkg isodir/testpkg.embrpkg
+
 cp sysroot/boot/panuti_kern isodir/boot/panuti_kern
 cp sysroot/boot/pint isodir/boot/pint
 rm -f isodir/usr/bin/*
