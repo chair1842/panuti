@@ -19,13 +19,13 @@ static bool cmd_info(const char* pkgpath) {
 		return false;
 	}
 
-	printf("name: %s\n", info.name);
+	printf("\033[37m%s\033[0m\n", info.name);
 	printf("%s\n\n", info.description);
 	printf("version: %s (pkgver %s)\n", info.version, info.pkgver_str);
-	printf("requires: %s\n", info.requires);
 	printf("author: %s\n", info.author);
 	printf("license: %s\n", info.license);
-	printf("homepage: %s\n", info.homepage);
+	printf("website: %s\n\n", info.homepage);
+	printf("depends on: %s\n", info.requires);
 	
 	return true;
 }

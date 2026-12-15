@@ -180,16 +180,7 @@ bool embr_pkginfo_parse(const char* data, size_t len, embr_pkginfo_t* out, const
 				return false;
 			}
 		} else if (strcmp(key, "description") == 0) {
-			if (
-				set_field(
-					pkgpath,
-					"description",
-					out->description,
-					sizeof(out->description),
-					value,
-					&seen_description
-				) != 0
-			) {
+			if (!set_field(pkgpath, "description", out->description, sizeof(out->description), value, &seen_description)) {
 				return false;
 			}
 		} else if (strcmp(key, "author") == 0) {

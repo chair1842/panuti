@@ -184,6 +184,14 @@ static bool validate_name(const char* pkgpath, const char* name) {
 	return true;
 }
 
+static const char* normalize_name(const char* name) {
+	while (name[0] == '.' && name[1] == '/') {
+		name += 2;
+	}
+
+	return name;
+}
+
 static bool build_name(const tar_header_t* h, char out[EMBR_PATH_MAX], const char* pkgpath) {
 	size_t name_len = field_len(h->name, sizeof(h->name));
 	size_t prefix_len = field_len(h->prefix, sizeof(h->prefix));
@@ -379,7 +387,7 @@ bool embr_ustar_info(const char* pkgpath, embr_pkginfo_t* out) {
 		data_blocks = (size + 511ULL) / 512ULL;
 		skip = data_blocks * 512ULL;
 
-		if (strcmp(name, ".embrpkg.info") == 0) {
+		if (strcmp(normalize_name(name), ".embrpkg.info") == 0) {
 			if (typeflag != '0') {
 				printf("embr: %s: .embrpkg.info must be a regular file\n", pkgpath);
 				fclose(f);
