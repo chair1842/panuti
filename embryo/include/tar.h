@@ -4,8 +4,6 @@
 #define EMBR_TAR_H
 
 #include "info.h"
-
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 
