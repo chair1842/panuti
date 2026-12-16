@@ -52,6 +52,8 @@ static void print_escaped(const char* s) {
 	}
 }
 
+static bool remove_file_if_exists(const char* path);
+
 static bool confirm_run_commands(const embr_pkg_script_t* script) {
 	size_t i;
 	bool saw_file = false;
@@ -268,16 +270,29 @@ static bool copy_file_from_archive(const char* pkgpath, const char* src, const c
 	char* buf = NULL;
 	size_t size = 0;
 	int fd;
+	char tmp[EMBR_PKG_LINE_MAX];
+	static const char suffix[] = ".embrtmp";
+	size_t dlen;
 
 	if (!embr_ustar_read_file(pkgpath, src, &buf, &size)) {
 		return false;
 	}
 
-	panutisysf_mkfile(dest);
-	fd = handle_open(dest);
+	dlen = strlen(dest);
+	if (dlen + sizeof(suffix) > sizeof(tmp)) {
+		free(buf);
+		printf("embr: destination path is too long: '%s'\n", dest);
+		return false;
+	}
+	
+	memcpy(tmp, dest, dlen);
+	memcpy(tmp + dlen, suffix, sizeof(suffix));
+
+	panutisysf_mkfile(tmp);
+	fd = handle_open(tmp);
 	if (fd < 0) {
 		free(buf);
-		printf("embr: could not open destination '%s'\n", dest);
+		printf("embr: could not open destination '%s'\n", tmp);
 		return false;
 	}
 
@@ -288,6 +303,7 @@ static bool copy_file_from_archive(const char* pkgpath, const char* src, const c
 
 	if (size > 0 && !write_all_fd(fd, buf, size)) {
 		handle_close(fd);
+		remove_file_if_exists(tmp);
 		free(buf);
 		printf("embr: failed to write '%s'\n", dest);
 		return false;
@@ -295,6 +311,13 @@ static bool copy_file_from_archive(const char* pkgpath, const char* src, const c
 
 	handle_close(fd);
 	free(buf);
+
+	if (panutisysf_rename(tmp, dest) != 0) {
+		remove_file_if_exists(tmp);
+		printf("embr: failed to install '%s'\n", dest);
+		return false;
+	}
+
 	return true;
 }
 
@@ -310,6 +333,37 @@ static bool remove_file_if_exists(const char* path) {
 	}
 
 	return stat(path, &ent) != 0;
+}
+
+static bool make_backup_path(const char* dest, char* out, size_t outsz) {
+	static const char suffix[] = ".embrbak";
+	size_t dlen = strlen(dest);
+	if (dlen + sizeof(suffix) > outsz) {
+		return false;
+	}
+	
+	memcpy(out, dest, dlen);
+	memcpy(out + dlen, suffix, sizeof(suffix));
+	return true;
+}
+
+static void rollback_backups(
+	const char (*backup_paths)[EMBR_PKG_LINE_MAX],
+	const char (*dest_paths)[EMBR_PKG_LINE_MAX],
+	size_t n
+) {
+	size_t i;
+	for (i = n; i > 0; i--) {
+		panutisysf_unlink(dest_paths[i - 1]);
+		panutisysf_rename(backup_paths[i - 1], dest_paths[i - 1]);
+	}
+}
+
+static void cleanup_backups(const char (*backup_paths)[EMBR_PKG_LINE_MAX], size_t n) {
+	size_t i;
+	for (i = 0; i < n; i++) {
+		remove_file_if_exists(backup_paths[i]);
+	}
 }
 
 static bool run_pur_c(const char* cmd, int* exit_code_out) {
@@ -424,36 +478,6 @@ static bool root_is_writable(const char* root) {
 	return true;
 }
 
-static bool dbdir_for_root(const char* root, char* out, size_t outsz) {
-	size_t rlen = strlen(root);
-	const char* suffix = EMBR_IPKG_SUBDIR;
-	size_t slen = strlen(suffix);
-	size_t need;
-
-	while (rlen > 1 && root[rlen - 1] == '/') {
-		rlen--;
-	}
-
-	if (rlen == 1 && root[0] == '/') {
-		need = slen + 1;
-		if (need > outsz) {
-			return false;
-		}
-		
-		memcpy(out, suffix, slen + 1);
-		return true;
-	}
-
-	need = rlen + slen + 1;
-	if (need > outsz) {
-		return false;
-	}
-	
-	memcpy(out, root, rlen);
-	memcpy(out + rlen, suffix, slen + 1);
-	return true;
-}
-
 static void print_run_commands(const embr_pkg_script_t* script) {
 	size_t i;
 	bool saw_file = false;
@@ -542,6 +566,9 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	size_t created_file_count = 0;
 	char created_dirs[EMBR_PKG_MAX_LINES][EMBR_PKG_LINE_MAX];
 	size_t created_dir_count = 0;
+	char backup_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	char backup_dests[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	size_t backup_count = 0;
 
 	if (!root || root[0] == '\0') {
 		root = EMBR_DEFAULT_ROOT;
@@ -576,7 +603,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		return false;
 	}
 
-	if (!dbdir_for_root(root, dbdir, sizeof(dbdir))) {
+	if (!embr_db_dir_for_root(root, dbdir, sizeof(dbdir))) {
 		printf("embr: root path is too long\n");
 		return false;
 	}
@@ -622,7 +649,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			}
 		}
 		
-		if (!embr_db_check_conflicts(dbdir, info.name, &rooted)) {
+		if (!embr_db_check_conflicts(dbdir, info.name, &rooted, root)) {
 			return false;
 		}
 	}
@@ -815,6 +842,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		dirent_entry_t ent;
 		bool existed;
 		char target[EMBR_PKG_LINE_MAX];
+		char backup[EMBR_PKG_LINE_MAX];
+		bool backed_up = false;
 
 		if (cmd->kind != EMBR_PKG_CMD_FILE) {
 			continue;
@@ -823,25 +852,59 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		if (!join_root_path(root, cmd->arg2, target, sizeof(target))) {
 			printf("embr: target path is too long for '%s'\n", cmd->arg2);
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			rollback_backups(backup_files, backup_dests, backup_count);
 			remove_file_if_exists(record_is_new ? script_new_path : script_path);
 			return false;
 		}
 
 		existed = (stat(target, &ent) == 0);
+		if (existed) {
+			if (!make_backup_path(target, backup, sizeof(backup))) {
+				printf("embr: backup path is too long for '%s'\n", target);
+				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+				rollback_backups(backup_files, backup_dests, backup_count);
+				remove_file_if_exists(record_is_new ? script_new_path : script_path);
+				return false;
+			}
+			
+			remove_file_if_exists(backup);
+			if (panutisysf_rename(target, backup) != 0) {
+				printf("embr: failed to back up existing file '%s'\n", target);
+				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+				rollback_backups(backup_files, backup_dests, backup_count);
+				remove_file_if_exists(record_is_new ? script_new_path : script_path);
+				return false;
+			}
+			
+			backed_up = true;
+		}
+
 		if (!copy_file_from_archive(pkgpath, cmd->arg1, target)) {
-			if (!existed) {
-				strcpy(created_files[created_file_count], target);
-				if (created_file_count < EMBR_PKG_MAX_FILES) {
-					created_file_count++;
-				}
+			if (backed_up) {
+				panutisysf_rename(backup, target);
 			}
 			
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			rollback_backups(backup_files, backup_dests, backup_count);
 			remove_file_if_exists(record_is_new ? script_new_path : script_path);
 			return false;
 		}
 
-		if (!existed && created_file_count < EMBR_PKG_MAX_FILES) {
+		if (backed_up) {
+			if (backup_count < EMBR_PKG_MAX_FILES) {
+				strcpy(backup_files[backup_count], backup);
+				strcpy(backup_dests[backup_count], target);
+				backup_count++;
+			} else {
+				panutisysf_unlink(target);
+				panutisysf_rename(backup, target);
+				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+				rollback_backups(backup_files, backup_dests, backup_count);
+				remove_file_if_exists(record_is_new ? script_new_path : script_path);
+				printf("embr: too many files to track backups\n");
+				return false;
+			}
+		} else if (created_file_count < EMBR_PKG_MAX_FILES) {
 			strcpy(created_files[created_file_count++], target);
 		}
 	}
@@ -858,13 +921,21 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			if (saw_file && cmd->kind == EMBR_PKG_CMD_RUN) {
 				int ec = -1;
 				if (!run_pur_c(cmd->arg1, &ec) || ec != 0) {
-					printf("embr: post-install command failed (exit %d): ", ec);
+					if (ec >= 0) {
+						printf("embr: post-install command failed (exit %d): ", ec);
+					} else {
+						printf("embr: post-install command failed: ");
+					}
+					
 					print_escaped(cmd->arg1);
 					printf("\n");
-					printf("embr: package '%s' is incomplete (files installed, post-install failed)\n", info.name);
+					printf("embr: rolling back installation changes\n");
+					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+					rollback_backups(backup_files, backup_dests, backup_count);
 					if (record_is_new) {
-						panutisysf_unlink(script_path);
-						panutisysf_rename(script_new_path, script_path);
+						remove_file_if_exists(script_new_path);
+					} else {
+						remove_file_if_exists(script_path);
 					}
 					
 					panutisysf_unlink(info_path);
@@ -888,6 +959,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 						printf("embr: failed to compute old file path for '%s'\n", ocmd->arg2);
 						continue;
 					}
+					
 					remove_file_if_exists(target);
 				}
 			}
@@ -910,6 +982,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		if (!embr_ustar_read_file(pkgpath, ".embrpkg.info", &info_data, &info_size)) {
 			printf("embr: failed to read .embrpkg.info from package\n");
 			printf("embr: package '%s' may be incomplete\n", info.name);
+			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			rollback_backups(backup_files, backup_dests, backup_count);
 			return false;
 		}
 
@@ -918,6 +992,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		if (fd < 0) {
 			free(info_data);
 			printf("embr: failed to write package info '%s'\n", info_path);
+			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			rollback_backups(backup_files, backup_dests, backup_count);
 			return false;
 		}
 		
@@ -930,6 +1006,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			handle_close(fd);
 			free(info_data);
 			printf("embr: failed to write package info '%s'\n", info_path);
+			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			rollback_backups(backup_files, backup_dests, backup_count);
 			return false;
 		}
 		
@@ -937,6 +1015,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		free(info_data);
 		info_written = true;
 	}
+
+	cleanup_backups(backup_files, backup_count);
 
 	(void)record_written;
 	(void)info_written;

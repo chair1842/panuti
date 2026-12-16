@@ -296,7 +296,40 @@ bool embr_db_check_state(
 	return true;
 }
 
-static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* dest) {
+static bool join_root_path_db(const char* root, const char* dest, char* out, size_t outsz) {
+	size_t rlen = strlen(root);
+	size_t dlen = strlen(dest);
+	size_t need;
+
+	if (!root || !dest || dest[0] != '/') {
+		return false;
+	}
+
+	while (rlen > 1 && root[rlen - 1] == '/') {
+		rlen--;
+	}
+
+	if (rlen == 1 && root[0] == '/') {
+		need = dlen + 1;
+		if (need > outsz) {
+			return false;
+		}
+		
+		memcpy(out, dest, dlen + 1);
+		return true;
+	}
+
+	need = rlen + dlen + 1;
+	if (need > outsz) {
+		return false;
+	}
+
+	memcpy(out, root, rlen);
+	memcpy(out + rlen, dest, dlen + 1);
+	return true;
+}
+
+static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* dest, const char* root) {
 	embr_pkg_script_t script;
 	bool found = false;
 	size_t i;
@@ -310,8 +343,19 @@ static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* de
 	}
 
 	for (i = 0; i < script.count; i++) {
-		if (script.cmds[i].kind == EMBR_PKG_CMD_FILE && strcmp(script.cmds[i].arg2, dest) == 0) {
-			return true;
+		if (script.cmds[i].kind == EMBR_PKG_CMD_FILE) {
+			char owned[EMBR_PKG_LINE_MAX];
+
+			if (root) {
+				if (!join_root_path_db(root, script.cmds[i].arg2, owned, sizeof(owned))) {
+					continue;
+				}
+				if (strcmp(owned, dest) == 0) {
+					return true;
+				}
+			} else if (strcmp(script.cmds[i].arg2, dest) == 0) {
+				return true;
+			}
 		}
 	}
 
@@ -322,6 +366,7 @@ static bool owner_of_dest(
 	const char* dbdir,
 	const char* self_name,
 	const char* dest,
+	const char* root,
 	char* owner_out,
 	size_t owner_out_sz
 ) {
@@ -356,7 +401,7 @@ static bool owner_of_dest(
 			continue;
 		}
 
-		if (pkg_owns_dest(dbdir, name, dest)) {
+		if (pkg_owns_dest(dbdir, name, dest, root)) {
 			size_t n = strlen(name);
 			if (n >= owner_out_sz) {
 				n = owner_out_sz - 1;
@@ -455,7 +500,12 @@ static bool mkdir_planned_before(const embr_pkg_script_t* script, size_t index, 
 	return false;
 }
 
-bool embr_db_check_conflicts(const char* dbdir, const char* pkgname, const embr_pkg_script_t* script) {
+bool embr_db_check_conflicts(
+	const char* dbdir,
+	const char* pkgname,
+	const embr_pkg_script_t* script,
+	const char* root
+) {
 	size_t i;
 
 	for (i = 0; i < script->count; i++) {
@@ -468,13 +518,13 @@ bool embr_db_check_conflicts(const char* dbdir, const char* pkgname, const embr_
 
 			if (stat(cmd->arg2, &ent) == 0) {
 				owner[0] = '\0';
-				if (!owner_of_dest(dbdir, pkgname, cmd->arg2, owner, sizeof(owner))) {
+				if (!owner_of_dest(dbdir, pkgname, cmd->arg2, root, owner, sizeof(owner))) {
 					printf("embr: failed to check ownership for '%s'\n", cmd->arg2);
 					return false;
 				}
 
 				if (owner[0] == '\0') {
-					if (!pkg_owns_dest(dbdir, pkgname, cmd->arg2)) {
+					if (!pkg_owns_dest(dbdir, pkgname, cmd->arg2, root)) {
 						printf("embr: conflict: '%s' already exists and is not owned by '%s'\n", cmd->arg2, pkgname);
 						return false;
 					}
