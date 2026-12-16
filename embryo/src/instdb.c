@@ -1,0 +1,485 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+#include "instdb.h"
+#include <panuti/dirent.h>
+#include <panuti/handle.h>
+#include <panuti/stat.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bool path_join2(char* out, size_t outsz, const char* a, const char* b) {
+	size_t alen = strlen(a);
+	size_t blen = strlen(b);
+	size_t need = alen + 1 + blen + 1;
+
+	if (need > outsz) {
+		return false;
+	}
+
+	memcpy(out, a, alen);
+	out[alen] = '/';
+	memcpy(out + alen + 1, b, blen + 1);
+	return true;
+}
+
+static bool has_suffix(const char* s, const char* suffix) {
+	size_t slen = strlen(s);
+	size_t suflen = strlen(suffix);
+
+	if (slen < suflen) {
+		return false;
+	}
+
+	return strcmp(s + (slen - suflen), suffix) == 0;
+}
+
+bool embr_db_pkginfo_path(const char* name, char* out, size_t outsz) {
+	char file[256];
+
+	if (strlen(name) + strlen(".embrpkg.info") + 1 > sizeof(file)) {
+		return false;
+	}
+
+	strcpy(file, name);
+	strcat(file, ".embrpkg.info");
+	return path_join2(out, outsz, EMBR_IPKG_DIR, file);
+}
+
+bool embr_db_pkgscript_path(const char* name, char* out, size_t outsz) {
+	char file[256];
+
+	if (strlen(name) + strlen(".embrpkg.pkg") + 1 > sizeof(file)) {
+		return false;
+	}
+
+	strcpy(file, name);
+	strcat(file, ".embrpkg.pkg");
+	return path_join2(out, outsz, EMBR_IPKG_DIR, file);
+}
+
+static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) {
+	int fd;
+	char* buf = NULL;
+	size_t cap = 0;
+	size_t len = 0;
+
+	*out_buf = NULL;
+	*out_size = 0;
+
+	fd = handle_open(path);
+	if (fd < 0) {
+		return false;
+	}
+
+	for (;;) {
+		char tmp[256];
+		int n;
+		char* nb;
+
+		if (len + 1 >= cap) {
+			size_t ncap = cap ? cap * 2 : 512;
+			nb = (char*)realloc(buf, ncap);
+			if (!nb) {
+				free(buf);
+				handle_close(fd);
+				return false;
+			}
+			
+			buf = nb;
+			cap = ncap;
+		}
+
+		n = handle_read(fd, tmp, sizeof(tmp));
+		if (n < 0) {
+			free(buf);
+			handle_close(fd);
+			return false;
+		}
+		
+		if (n == 0) {
+			break;
+		}
+
+		if (len + (size_t)n + 1 > cap) {
+			size_t ncap = cap;
+			while (len + (size_t)n + 1 > ncap) {
+				ncap *= 2;
+			}
+			
+			nb = (char*)realloc(buf, ncap);
+			if (!nb) {
+				free(buf);
+				handle_close(fd);
+				return false;
+			}
+			
+			buf = nb;
+			cap = ncap;
+		}
+
+		memcpy(buf + len, tmp, (size_t)n);
+		len += (size_t)n;
+	}
+
+	handle_close(fd);
+
+	if (!buf) {
+		buf = (char*)malloc(1);
+		if (!buf) {
+			return false;
+		}
+	}
+
+	buf[len] = '\0';
+	*out_buf = buf;
+	*out_size = len;
+	return true;
+}
+
+bool embr_db_read_info(const char* name, embr_pkginfo_t* out, bool* found) {
+	char path[512];
+	char* data = NULL;
+	size_t size = 0;
+	dirent_entry_t ent;
+	bool ok;
+
+	*found = false;
+
+	if (!embr_db_pkginfo_path(name, path, sizeof(path))) {
+		printf("embr: package name is too long: '%s'\n", name);
+		return false;
+	}
+
+	if (stat(path, &ent) != 0) {
+		return true;
+	}
+
+	*found = true;
+
+	if (!read_whole_file(path, &data, &size)) {
+		printf("embr: could not read installed package info '%s'\n", path);
+		return false;
+	}
+
+	ok = embr_pkginfo_parse(data, size, out, path);
+	free(data);
+	return ok;
+}
+
+bool embr_db_read_script(const char* name, embr_pkg_script_t* out, bool* found) {
+	char path[512];
+	char* data = NULL;
+	size_t size = 0;
+	dirent_entry_t ent;
+	bool ok;
+
+	*found = false;
+
+	if (!embr_db_pkgscript_path(name, path, sizeof(path))) {
+		printf("embr: package name is too long: '%s'\n", name);
+		return false;
+	}
+
+	if (stat(path, &ent) != 0) {
+		return true;
+	}
+
+	*found = true;
+
+	if (!read_whole_file(path, &data, &size)) {
+		printf("embr: could not read installed package script '%s'\n", path);
+		return false;
+	}
+
+	ok = embr_pkg_parse(data, size, out, path);
+	free(data);
+	return ok;
+}
+
+bool embr_db_check_state(
+	const char* pkgname,
+	long new_pkgver,
+	bool reinstall,
+	bool downgrade,
+	embr_install_kind_t* kind_out
+) {
+	embr_pkginfo_t oldinfo;
+	embr_pkg_script_t oldscript;
+	bool info_found = false;
+	bool script_found = false;
+
+	*kind_out = EMBR_INSTALL_FRESH;
+
+	if (!embr_db_read_info(pkgname, &oldinfo, &info_found)) {
+		return false;
+	}
+
+	if (!embr_db_read_script(pkgname, &oldscript, &script_found)) {
+		return false;
+	}
+
+	if (script_found && !info_found) {
+		printf(
+			"embr: package '%s' appears half-installed (%s exists but info is missing)\n",
+			pkgname, EMBR_IPKG_DIR
+		);
+		
+		printf("embr: clean up the half-install before installing\n");
+		return false;
+	}
+
+	if (!info_found) {
+		*kind_out = EMBR_INSTALL_FRESH;
+		return true;
+	}
+
+	if (new_pkgver < oldinfo.pkgver) {
+		if (!downgrade) {
+			printf(
+				"embr: package '%s' is already installed (pkgver %s), refusing downgrade to pkgver %ld\n",
+				pkgname, oldinfo.pkgver_str,
+				new_pkgver
+			);
+			
+			printf("embr: use --downgrade to confirm\n");
+			return false;
+		}
+		*kind_out = EMBR_INSTALL_DOWNGRADE;
+		return true;
+	}
+
+	if (new_pkgver == oldinfo.pkgver) {
+		if (!reinstall) {
+			printf("embr: package '%s' is already installed at pkgver %s\n", pkgname, oldinfo.pkgver_str);
+			printf("embr: use --reinstall to reinstall\n");
+			return false;
+		}
+		
+		*kind_out = EMBR_INSTALL_REINSTALL;
+		return true;
+	}
+
+	*kind_out = EMBR_INSTALL_UPGRADE;
+	return true;
+}
+
+static bool pkg_owns_dest(const char* pkgname, const char* dest) {
+	embr_pkg_script_t script;
+	bool found = false;
+	size_t i;
+
+	if (!embr_db_read_script(pkgname, &script, &found)) {
+		return false;
+	}
+
+	if (!found) {
+		return false;
+	}
+
+	for (i = 0; i < script.count; i++) {
+		if (script.cmds[i].kind == EMBR_PKG_CMD_FILE && strcmp(script.cmds[i].arg2, dest) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool owner_of_dest(const char* self_name, const char* dest, char* owner_out, size_t owner_out_sz) {
+	int fd;
+	dirent_entry_t ent;
+	int rc;
+
+	owner_out[0] = '\0';
+
+	fd = handle_open(EMBR_IPKG_DIR);
+	if (fd < 0) {
+		return true;
+	}
+
+	while ((rc = readdir(fd, &ent)) == 0) {
+		char name[256];
+		size_t len;
+
+		if (!has_suffix(ent.name, ".embrpkg.pkg")) {
+			continue;
+		}
+
+		len = strlen(ent.name) - strlen(".embrpkg.pkg");
+		if (len >= sizeof(name)) {
+			continue;
+		}
+
+		memcpy(name, ent.name, len);
+		name[len] = '\0';
+
+		if (strcmp(name, self_name) == 0) {
+			continue;
+		}
+
+		if (pkg_owns_dest(name, dest)) {
+			size_t n = strlen(name);
+			if (n >= owner_out_sz) {
+				n = owner_out_sz - 1;
+			}
+			
+			memcpy(owner_out, name, n);
+			owner_out[n] = '\0';
+			handle_close(fd);
+			return true;
+		}
+	}
+
+	handle_close(fd);
+	return true;
+}
+
+static bool parent_path(const char* path, char* out, size_t outsz) {
+	size_t len = strlen(path);
+	size_t i;
+
+	if (len == 0 || len >= outsz) {
+		return false;
+	}
+
+	strcpy(out, path);
+
+	i = strlen(out);
+	while (i > 1 && out[i - 1] == '/') {
+		out[i - 1] = '\0';
+		i--;
+	}
+
+	while (i > 0 && out[i - 1] != '/') {
+		i--;
+	}
+
+	if (i == 0) {
+		return false;
+	}
+
+	if (i == 1) {
+		out[1] = '\0';
+		return true;
+	}
+
+	out[i - 1] = '\0';
+	return true;
+}
+
+static bool mkdir_planned_before(const embr_pkg_script_t* script, size_t index, const char* path) {
+	size_t i;
+
+	for (i = 0; i < index; i++) {
+		if (script->cmds[i].kind == EMBR_PKG_CMD_MKDIR && strcmp(script->cmds[i].arg1, path) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool embr_db_check_conflicts(const char* pkgname, const embr_pkg_script_t* script) {
+	size_t i;
+
+	for (i = 0; i < script->count; i++) {
+		const embr_pkg_cmd_t* cmd = &script->cmds[i];
+
+		if (cmd->kind == EMBR_PKG_CMD_FILE) {
+			dirent_entry_t ent;
+			char owner[256];
+			char parent[EMBR_PKG_LINE_MAX];
+
+			if (stat(cmd->arg2, &ent) == 0) {
+				owner[0] = '\0';
+				if (!owner_of_dest(pkgname, cmd->arg2, owner, sizeof(owner))) {
+					printf("embr: failed to check ownership for '%s'\n", cmd->arg2);
+					return false;
+				}
+
+				if (owner[0] == '\0') {
+					if (!pkg_owns_dest(pkgname, cmd->arg2)) {
+						printf("embr: conflict: '%s' already exists and is not owned by '%s'\n", cmd->arg2, pkgname);
+						return false;
+					}
+				} else {
+					printf("embr: conflict: '%s' is owned by '%s'\n", cmd->arg2, owner);
+					return false;
+				}
+			}
+
+			if (!parent_path(cmd->arg2, parent, sizeof(parent))) {
+				printf("embr: invalid destination path '%s'\n", cmd->arg2);
+				return false;
+			}
+
+			if (stat(parent, &ent) != 0) {
+				if (!mkdir_planned_before(script, i, parent)) {
+					printf("embr: destination parent does not exist: '%s' (for '%s')\n", parent, cmd->arg2);
+					return false;
+				}
+			}
+		}
+	}
+
+	return true;
+}
+
+static bool dep_is_installed(const char* name) {
+	embr_pkginfo_t info;
+	bool found = false;
+
+	if (!embr_db_read_info(name, &info, &found)) {
+		return false;
+	}
+
+	return found;
+}
+
+bool embr_db_check_deps(const char* requires) {
+	char buf[EMBR_FIELD_MAX];
+	size_t i = 0;
+
+	if (!requires || requires[0] == '\0') {
+		return true;
+	}
+
+	strncpy(buf, requires, sizeof(buf) - 1);
+	buf[sizeof(buf) - 1] = '\0';
+
+	while (buf[i]) {
+		char* tok;
+		size_t start = i;
+
+		while (buf[start] == ' ' || buf[start] == '\t') {
+			start++;
+		}
+		
+		if (buf[start] == '\0') {
+			break;
+		}
+
+		i = start;
+		while (buf[i] && buf[i] != ' ' && buf[i] != '\t') {
+			i++;
+		}
+		
+		if (buf[i]) {
+			buf[i++] = '\0';
+		}
+
+		tok = &buf[start];
+		if (tok[0] == '\0') {
+			continue;
+		}
+
+		if (!dep_is_installed(tok)) {
+			printf("embr: missing dependency '%s'\n", tok);
+			return false;
+		}
+	}
+
+	return true;
+}

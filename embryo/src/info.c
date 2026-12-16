@@ -55,6 +55,32 @@ static bool set_field(const char* pkgpath, const char* key, char* dst, size_t ds
 	return true;
 }
 
+static bool valid_pkg_name(const char* s) {
+	if (!s || s[0] == '\0') {
+		return false;
+	}
+
+	for (const char* p = s; *p; p++) {
+		if (
+			(*p >= 'a' && *p <= 'z') ||
+			(*p >= 'A' && *p <= 'Z') ||
+		    (*p >= '0' && *p <= '9') ||
+			*p == '-' || *p == '_' ||
+		    *p == '.' || *p == '+'
+		) {
+			continue;
+		}
+
+		return false;
+	}
+
+	if (strcmp(s, ".") == 0 || strcmp(s, "..") == 0) {
+		return false;
+	}
+
+	return true;
+}
+
 static bool parse_pkgver(const char* pkgpath, const char* value, embr_pkginfo_t* out) {
 	long v = 0;
 
@@ -206,6 +232,11 @@ bool embr_pkginfo_parse(const char* data, size_t len, embr_pkginfo_t* out, const
 
 	if (!seen_name) {
 		printf("embr: %s: missing required key 'name'\n", pkgpath);
+		return false;
+	}
+
+	if (!valid_pkg_name(out->name)) {
+		printf("embr: %s: invalid package name '%s'\n", pkgpath, out->name);
 		return false;
 	}
 
