@@ -45,7 +45,7 @@ install: install-embr
 
 install-embr: $(BINARY)
 	mkdir -p $(DESTDIR)$(BINDIR)
-	cp $(BINARY) $(DESTDIR)$(BINDIR)/$(NAME)
+	cp $(BINARY) $(DESTDIR)$(BINDIR)/$(BINARY)
 
 -include $(DEPS)
 
