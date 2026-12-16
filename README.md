@@ -105,6 +105,10 @@ the roadmap's done, but I wanna work on more stuff
 
     run tty on serial
 
+- [embryo](embryo/README.md)
+
+	the panuti package manager
+
 ## Building
 
 go to the build instructions over here:  
