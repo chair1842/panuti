@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 . ./build.sh
+./package.sh
 
 mkdir -p isodir
 mkdir -p isodir/boot
@@ -8,6 +9,7 @@ mkdir -p isodir/boot/grub
 mkdir -p isodir/usr/bin
 mkdir -p isodir/pda/pint/targets
 mkdir -p isodir/install
+mkdir -p isodir/pkg
 
 cat > isodir/pda/pint/targets/default.target << EOF
 kind=group
@@ -44,6 +46,15 @@ touch isodir/pda/crontab
 
 # this is for testing, remove when embr works
 cp testpkg.embrpkg isodir/testpkg.embrpkg
+
+rm -f isodir/pkg/*.embrpkg
+for PROJECT in $PROJECTS; do
+	for PKG in $PROJECT/*.embrpkg; do
+		if [ -f "$PKG" ]; then
+			cp "$PKG" isodir/pkg/
+		fi
+	done
+done
 
 cp sysroot/boot/panuti_kern isodir/boot/panuti_kern
 cp sysroot/boot/pint isodir/boot/pint
