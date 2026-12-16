@@ -58,18 +58,28 @@ cp sysroot/boot/pint isodir/boot/pint
 rm -f isodir/usr/bin/*
 cp sysroot/usr/bin/* isodir/usr/bin/
 cp pinstall/assets/grubboot.bin isodir/install/grubboot.bin
+mkdir -p isodir/boot/grub/fonts
+cp pinstall/assets/grubfont.pf2 isodir/boot/grub/fonts/unicode.pf2
 cat > isodir/boot/grub/grub.cfg << EOF
 set timeout=5
 set default=0
 
 insmod all_video
 insmod gfxterm
+
+if [ -f (memdisk)/boot/grub/fonts/unicode.pf2 ]; then
+	loadfont (memdisk)/boot/grub/fonts/unicode.pf2
+fi
+if [ -f /boot/grub/fonts/unicode.pf2 ]; then
+	loadfont /boot/grub/fonts/unicode.pf2
+fi
+
 set gfxmode=auto
 set gfxpayload=keep
 terminal_output gfxterm
 
-set menu_color_normal=cyan/black
-set menu_color_highlight=black/cyan
+set menu_color_normal=white/black
+set menu_color_highlight=black/white
 
 menuentry "Panuti" {
 	multiboot2 /boot/panuti_kern
