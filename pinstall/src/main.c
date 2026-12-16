@@ -733,18 +733,11 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	printf("pinstall: copying system files to /pinstmnt\n");
+	printf("pinstall: copying grub config to /pinstmnt\n");
 
 	if (copy_system_files() != 0) {
 		unmount("/pinstmnt");
-		printf("pinstall: could not copy system to disk\n");
-		return -1;
-	}
-
-	printf("pinstall: removing installer from the target\n");
-
-	if (panutisysf_unlink("/pinstmnt/usr/bin/pinstall") != 0) {
-		printf("pinstall: could not unlink pinstall from disk\n");
+		printf("pinstall: could not copy grub.cfg\n");
 		return -1;
 	}
 
