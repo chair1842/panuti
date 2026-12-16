@@ -2,7 +2,7 @@
 	"name": "pcrutils",
 	"version": "0.5",
 	"pkgver": 1,
-	"description": "Panuti core utilities",
+	"description": "panuti coreutils",
 	"author": "chair1842",
 	"license": "BSD-3-Clause",
 	"homepage": "https://github.com/chair1842/panuti",

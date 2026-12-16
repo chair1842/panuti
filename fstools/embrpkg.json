@@ -2,7 +2,7 @@
 	"name": "fstools",
 	"version": "0.4",
 	"pkgver": 1,
-	"description": "Panuti filesystem tools",
+	"description": "tools for maintaining filesystems",
 	"author": "chair1842",
 	"license": "BSD-3-Clause",
 	"homepage": "https://github.com/chair1842/panuti",

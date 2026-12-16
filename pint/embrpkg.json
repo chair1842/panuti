@@ -2,7 +2,7 @@
 	"name": "pint",
 	"version": "0.5",
 	"pkgver": 1,
-	"description": "Panuti init system",
+	"description": "the panuti init system",
 	"author": "chair1842",
 	"license": "GPL-2.0-or-later",
 	"homepage": "https://github.com/chair1842/panuti",

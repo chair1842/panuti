@@ -2,7 +2,7 @@
 	"name": "calc",
 	"version": "0.5",
 	"pkgver": 1,
-	"description": "Console calculator",
+	"description": "console calculator",
 	"author": "chair1842",
 	"license": "BSD-3-Clause",
 	"homepage": "https://github.com/chair1842/panuti",

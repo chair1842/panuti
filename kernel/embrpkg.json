@@ -2,7 +2,7 @@
 	"name": "kernel",
 	"version": "0.5",
 	"pkgver": 1,
-	"description": "Panuti kernel",
+	"description": "the panuti kernel",
 	"author": "chair1842",
 	"license": "GPL-2.0-or-later",
 	"homepage": "https://github.com/chair1842/panuti",

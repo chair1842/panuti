@@ -2,9 +2,10 @@
 	"name": "embryo",
 	"version": "0.1",
 	"pkgver": 1,
-	"description": "Panuti package manager",
+	"description": "the panuti package manager",
 	"author": "chair1842",
 	"license": "GPL-2.0-or-later",
 	"homepage": "https://github.com/chair1842/panuti",
-	"stage": "pkgstage"
+	"stage": "pkgstage",
+	"requires": ["pur"]
 }

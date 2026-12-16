@@ -2,7 +2,7 @@
 	"name": "conway",
 	"version": "0.5",
 	"pkgver": 1,
-	"description": "Conway's Game of Life",
+	"description": "game of life",
 	"author": "chair1842",
 	"license": "BSD-3-Clause",
 	"homepage": "https://github.com/chair1842/panuti",
