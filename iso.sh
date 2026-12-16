@@ -44,9 +44,6 @@ EOF
 
 touch isodir/pda/crontab
 
-# this is for testing, remove when embr works
-cp testpkg.embrpkg isodir/testpkg.embrpkg
-
 rm -f isodir/pkg/*.embrpkg
 for PROJECT in $PROJECTS; do
 	for PKG in $PROJECT/*.embrpkg; do
