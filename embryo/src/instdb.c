@@ -644,7 +644,12 @@ bool embr_db_list(const char* dbdir) {
 			continue;
 		}
 
-		printf("%s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+		if (info.version[0] != '\0') {
+			printf("%s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+		} else {
+			printf("%s %s\n", info.name, info.pkgver_str);
+		}
+		
 		any = true;
 	}
 

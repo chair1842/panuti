@@ -230,6 +230,13 @@ bool embr_pkginfo_parse(const char* data, size_t len, embr_pkginfo_t* out, const
 		// okay
 	}
 
+	(void)seen_version;
+	(void)seen_description;
+	(void)seen_author;
+	(void)seen_license;
+	(void)seen_homepage;
+	(void)seen_requires;
+
 	if (!seen_name) {
 		printf("embr: %s: missing required key 'name'\n", pkgpath);
 		return false;
@@ -240,38 +247,8 @@ bool embr_pkginfo_parse(const char* data, size_t len, embr_pkginfo_t* out, const
 		return false;
 	}
 
-	if (!seen_version) {
-		printf("embr: %s: missing required key 'version'\n", pkgpath);
-		return false;
-	}
-
 	if (!out->pkgver_set) {
 		printf("embr: %s: missing required key 'pkgver'\n", pkgpath);
-		return false;
-	}
-
-	if (!seen_description) {
-		printf("embr: %s: missing required key 'description'\n", pkgpath);
-		return false;
-	}
-
-	if (!seen_author) {
-		printf("embr: %s: missing required key 'author'\n", pkgpath);
-		return false;
-	}
-
-	if (!seen_license) {
-		printf("embr: %s: missing required key 'license'\n", pkgpath);
-		return false;
-	}
-
-	if (!seen_homepage) {
-		printf("embr: %s: missing required key 'homepage'\n", pkgpath);
-		return false;
-	}
-
-	if (!seen_requires) {
-		printf("embr: %s: missing required key 'requires'\n", pkgpath);
 		return false;
 	}
 

@@ -666,7 +666,12 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		}
 	}
 
-	printf("\033[97m%s %s (pkgver %s)\033[0m\n", info.name, info.version, info.pkgver_str);
+	if (info.version[0] != '\0') {
+		printf("\033[97m%s %s (pkgver %s)\033[0m\n", info.name, info.version, info.pkgver_str);
+	} else {
+		printf("\033[97m%s %s\033[0m\n", info.name, info.pkgver_str);
+	}
+	
 	printf("action: %s\n", install_kind_name(kind));
 	printf("root: %s\n", root);
 	printf("files: %zu, directories: %zu\n", file_count, dir_count);
@@ -1021,6 +1026,10 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	(void)record_written;
 	(void)info_written;
 
-	printf("installed: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+	if (info.version[0] != '\0') {
+		printf("installed: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+	} else {
+		printf("installed: %s %s\n", info.name, info.pkgver_str);
+	}
 	return true;
 }

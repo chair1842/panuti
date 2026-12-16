@@ -26,12 +26,35 @@ static bool cmd_info(const char* pkgpath) {
 	}
 
 	printf("\033[97m%s\033[0m\n", info.name);
-	printf("%s\n\n", info.description);
-	printf("version: %s (pkgver %s)\n", info.version, info.pkgver_str);
-	printf("author: %s\n", info.author);
-	printf("license: %s\n", info.license);
-	printf("website: %s\n\n", info.homepage);
-	printf("depends on: %s\n", info.requires);
+	if (info.description[0] != '\0') {
+		printf("%s\n\n", info.description);
+	} else {
+		printf("\n");
+	}
+	
+	if (info.version[0] != '\0') {
+		printf("version: %s (pkgver %s)\n", info.version, info.pkgver_str);
+	} else {
+		printf("version: %s\n", info.pkgver_str);
+	}
+	
+	if (info.author[0] != '\0') {
+		printf("author: %s\n", info.author);
+	}
+	
+	if (info.license[0] != '\0') {
+		printf("license: %s\n", info.license);
+	}
+	
+	if (info.homepage[0] != '\0') {
+		printf("website: %s\n\n", info.homepage);
+	} else {
+		printf("\n");
+	}
+	
+	if (info.requires[0] != '\0') {
+		printf("depends on: %s\n", info.requires);
+	}
 
 	return true;
 }
@@ -52,7 +75,11 @@ static bool cmd_verify(const char* pkgpath) {
 		return false;
 	}
 
-	printf("ok: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+	if (info.version[0] != '\0') {
+		printf("ok: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+	} else {
+		printf("ok: %s %s\n", info.name, info.pkgver_str);
+	}
 	return true;
 }
 
