@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "install.h"
+#include "instdb.h"
 
 static void usage(void) {
 	printf("embryo - embr - the panuti package manager\n\n");
@@ -14,6 +15,7 @@ static void usage(void) {
 	printf("  info <package.embrpkg> - show package metadata\n");
 	printf("  verify <package.embrpkg> - verify package metadata and script\n");
 	printf("  install [-r <root>] [--reinstall] [--downgrade] <package.embrpkg> - install a package\n");
+	printf("  list [-r <root>] - list installed packages\n");
 }
 
 static bool cmd_info(const char* pkgpath) {
@@ -133,6 +135,32 @@ int main(int argc, char** argv) {
 		}
 
 		return cmd_install(pkgpath, root, reinstall, downgrade) ? 0 : 1;
+	} else if (strcmp(argv[1], "list") == 0) {
+		const char* root = EMBR_DEFAULT_ROOT;
+		char dbdir[512];
+		int i;
+
+		for (i = 2; i < argc; i++) {
+			if (strcmp(argv[i], "-r") == 0) {
+				if (i + 1 >= argc) {
+					printf("embr: list: -r expects a root path\n");
+					return 1;
+				}
+				
+				root = argv[++i];
+				continue;
+			}
+
+			printf("embr: list: unknown option '%s'\n", argv[i]);
+			return 1;
+		}
+
+		if (!embr_db_dir_for_root(root, dbdir, sizeof(dbdir))) {
+			printf("embr: root path is too long\n");
+			return 1;
+		}
+
+		return embr_db_list(dbdir) ? 0 : 1;
 	}
 
 	printf("embr: unknown command '%s'\n", argv[1]);

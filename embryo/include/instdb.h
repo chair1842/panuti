@@ -31,5 +31,7 @@ bool embr_db_check_state(
 
 bool embr_db_check_conflicts(const char* dbdir, const char* pkgname, const embr_pkg_script_t* script);
 bool embr_db_check_deps(const char* dbdir, const char* requires);
+bool embr_db_dir_for_root(const char* root, char* out, size_t outsz);
+bool embr_db_list(const char* dbdir);
 
 #endif

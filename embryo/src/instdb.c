@@ -24,6 +24,36 @@ static bool path_join2(char* out, size_t outsz, const char* a, const char* b) {
 	return true;
 }
 
+bool embr_db_dir_for_root(const char* root, char* out, size_t outsz) {
+	size_t rlen = strlen(root);
+	const char* suffix = EMBR_IPKG_SUBDIR;
+	size_t slen = strlen(suffix);
+	size_t need;
+
+	while (rlen > 1 && root[rlen - 1] == '/') {
+		rlen--;
+	}
+
+	if (rlen == 1 && root[0] == '/') {
+		need = slen + 1;
+		if (need > outsz) {
+			return false;
+		}
+		
+		memcpy(out, suffix, slen + 1);
+		return true;
+	}
+
+	need = rlen + slen + 1;
+	if (need > outsz) {
+		return false;
+	}
+
+	memcpy(out, root, rlen);
+	memcpy(out + rlen, suffix, slen + 1);
+	return true;
+}
+
 static bool has_suffix(const char* s, const char* suffix) {
 	size_t slen = strlen(s);
 	size_t suflen = strlen(suffix);
@@ -523,6 +553,60 @@ bool embr_db_check_deps(const char* dbdir, const char* requires) {
 			printf("embr: missing dependency '%s'\n", tok);
 			return false;
 		}
+	}
+
+	return true;
+}
+
+bool embr_db_list(const char* dbdir) {
+	int fd;
+	dirent_entry_t ent;
+	int rc;
+	bool any = false;
+
+	fd = handle_open(dbdir);
+	if (fd < 0) {
+		printf("no installed packages\n");
+		return true;
+	}
+
+	while ((rc = readdir(fd, &ent)) == 0) {
+		char name[256];
+		size_t len;
+		embr_pkginfo_t info;
+		bool found = false;
+
+		if (!has_suffix(ent.name, ".embrpkg.info")) {
+			continue;
+		}
+
+		len = strlen(ent.name) - strlen(".embrpkg.info");
+		if (len >= sizeof(name)) {
+			continue;
+		}
+
+		memcpy(name, ent.name, len);
+		name[len] = '\0';
+
+		if (!embr_db_read_info(dbdir, name, &info, &found) || !found) {
+			printf("%s (invalid installed info)\n", name);
+			any = true;
+			continue;
+		}
+
+		printf("%s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+		any = true;
+	}
+
+	handle_close(fd);
+
+	if (rc < 0) {
+		printf("embr: failed to read package db '%s'\n", dbdir);
+		return false;
+	}
+
+	if (!any) {
+		printf("no installed packages\n");
 	}
 
 	return true;
