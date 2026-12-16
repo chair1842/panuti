@@ -6,8 +6,14 @@
 #include "pkg.h"
 #include "tar.h"
 #include <panuti/handle.h>
+#include <panuti/process.h>
+#include <panuti/registry.h>
+#include <panuti/stat.h>
+#include <panuti/syscall/syscallsf.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static const char* install_kind_name(embr_install_kind_t kind) {
 	switch (kind) {
@@ -78,7 +84,6 @@ static bool confirm_run_commands(const embr_pkg_script_t* script) {
 				saw_file = true;
 				continue;
 			}
-			
 			if (!saw_file && script->cmds[i].kind == EMBR_PKG_CMD_RUN) {
 				printf("    - ");
 				print_escaped(script->cmds[i].arg1);
@@ -95,7 +100,6 @@ static bool confirm_run_commands(const embr_pkg_script_t* script) {
 				saw_file = true;
 				continue;
 			}
-			
 			if (saw_file && script->cmds[i].kind == EMBR_PKG_CMD_RUN) {
 				printf("    - ");
 				print_escaped(script->cmds[i].arg1);
@@ -138,13 +142,183 @@ static bool confirm_run_commands(const embr_pkg_script_t* script) {
 	return true;
 }
 
+static bool ensure_dir_exists(const char* path) {
+	dirent_entry_t ent;
+
+	if (stat(path, &ent) == 0) {
+		return ent.type == INODE_DIR;
+	}
+
+	if (mkdir(path) == 0) {
+		return true;
+	}
+
+	return stat(path, &ent) == 0 && ent.type == INODE_DIR;
+}
+
+static bool ensure_parent_dirs(const char* path) {
+	char tmp[512];
+	size_t len;
+	size_t i;
+
+	len = strlen(path);
+	if (len == 0 || len >= sizeof(tmp)) {
+		return false;
+	}
+
+	strcpy(tmp, path);
+	for (i = 1; tmp[i]; i++) {
+		if (tmp[i] == '/') {
+			char c = tmp[i];
+			tmp[i] = '\0';
+			if (!ensure_dir_exists(tmp)) {
+				return false;
+			}
+			tmp[i] = c;
+		}
+	}
+
+	return true;
+}
+
+static bool write_all_fd(int fd, const void* data, size_t len) {
+	const unsigned char* p = (const unsigned char*)data;
+	size_t off = 0;
+
+	while (off < len) {
+		int n = handle_write(fd, p + off, len - off);
+		if (n <= 0) {
+			return false;
+		}
+		
+		off += (size_t)n;
+	}
+
+	return true;
+}
+
+
+static bool copy_file_from_archive(const char* pkgpath, const char* src, const char* dest) {
+	char* buf = NULL;
+	size_t size = 0;
+	int fd;
+
+	if (!embr_ustar_read_file(pkgpath, src, &buf, &size)) {
+		return false;
+	}
+
+	panutisysf_mkfile(dest);
+	fd = handle_open(dest);
+	if (fd < 0) {
+		free(buf);
+		printf("embr: could not open destination '%s'\n", dest);
+		return false;
+	}
+
+	{
+		uint64_t zero = 0;
+		panutisysf_resize(fd, &zero);
+	}
+
+	if (size > 0 && !write_all_fd(fd, buf, size)) {
+		handle_close(fd);
+		free(buf);
+		printf("embr: failed to write '%s'\n", dest);
+		return false;
+	}
+
+	handle_close(fd);
+	free(buf);
+	return true;
+}
+
+static bool remove_file_if_exists(const char* path) {
+	dirent_entry_t ent;
+
+	if (stat(path, &ent) != 0) {
+		return true;
+	}
+
+	if (panutisysf_unlink(path) == 0) {
+		return true;
+	}
+
+	return stat(path, &ent) != 0;
+}
+
+static bool run_pur_c(const char* cmd, int* exit_code_out) {
+	char* argv[4];
+	pid_t pid;
+	int ec = -1;
+	int rc;
+
+	argv[0] = "pur";
+	argv[1] = "-c";
+	argv[2] = (char*)cmd;
+	argv[3] = NULL;
+
+	pid = procreate("/dkr/usr/bin/pur", argv, 3, NULL, 0, NULL, 0);
+	if ((int32_t)pid < 0) {
+		printf("embr: failed to start pur for command\n");
+		return false;
+	}
+
+	rc = wait(pid, &ec);
+	if (rc != 0) {
+		printf("embr: failed waiting for command\n");
+		return false;
+	}
+
+	*exit_code_out = ec;
+	return true;
+}
+
+static void rollback_created(
+	const char (*created_files)[EMBR_PKG_LINE_MAX], size_t nfiles,
+    const char (*created_dirs)[EMBR_PKG_LINE_MAX], size_t ndirs
+) {
+	size_t i;
+
+	for (i = nfiles; i > 0; i--) {
+		remove_file_if_exists(created_files[i - 1]);
+	}
+
+	for (i = ndirs; i > 0; i--) {
+		panutisysf_unlink(created_dirs[i - 1]);
+	}
+}
+
+static bool script_has_files(const embr_pkg_script_t* script, const char* dest) {
+	size_t i;
+	for (i = 0; i < script->count; i++) {
+		if (script->cmds[i].kind == EMBR_PKG_CMD_FILE && strcmp(script->cmds[i].arg2, dest) == 0) {
+			return true;
+		}
+	}
+	
+	return false;
+}
+
 bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
+	// uhh what the actual fuck
 	embr_pkginfo_t info;
 	embr_pkg_script_t script;
+	embr_pkg_script_t oldscript;
+	bool have_oldscript = false;
 	embr_install_kind_t kind;
 	size_t file_count = 0;
 	size_t dir_count = 0;
 	size_t i;
+	char info_path[512];
+	char script_path[512];
+	char script_new_path[560];
+	bool record_written = false;
+	bool record_is_new = false;
+	bool info_written = false;
+	char created_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	size_t created_file_count = 0;
+	char created_dirs[EMBR_PKG_MAX_LINES][EMBR_PKG_LINE_MAX];
+	size_t created_dir_count = 0;
 
 	if (!embr_ustar_info(pkgpath, &info)) {
 		return false;
@@ -186,6 +360,255 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 		return false;
 	}
 
-	printf("ok: %s %s (pkgver %s): %s\n", info.name, info.version, info.pkgver_str, install_kind_name(kind));
+	if (
+		!embr_db_pkginfo_path(info.name, info_path, sizeof(info_path)) ||
+	    !embr_db_pkgscript_path(info.name, script_path, sizeof(script_path))
+	) {
+		printf("embr: package name is too long: '%s'\n", info.name);
+		return false;
+	}
+
+	if (strlen(script_path) + 4 >= sizeof(script_new_path)) {
+		printf("embr: package name is too long: '%s'\n", info.name);
+		return false;
+	}
+	
+	strcpy(script_new_path, script_path);
+	strcat(script_new_path, ".new");
+
+	if (kind != EMBR_INSTALL_FRESH) {
+		bool found = false;
+		if (embr_db_read_script(info.name, &oldscript, &found) && found) {
+			have_oldscript = true;
+		}
+	}
+
+	if (!ensure_dir_exists("/dkr") || !ensure_dir_exists("/dkr/pda") ||
+	    !ensure_dir_exists("/dkr/pda/embr") || !ensure_dir_exists(EMBR_IPKG_DIR)) {
+		printf("embr: failed to create package db directory '%s'\n", EMBR_IPKG_DIR);
+		return false;
+	}
+
+	{
+		char* pkg_data = NULL;
+		size_t pkg_size = 0;
+		const char* rec_path = (kind == EMBR_INSTALL_FRESH) ? script_path : script_new_path;
+
+		if (!embr_ustar_read_file(pkgpath, ".embrpkg.pkg", &pkg_data, &pkg_size)) {
+			printf("embr: failed to read .embrpkg.pkg from package\n");
+			return false;
+		}
+
+		if (!ensure_parent_dirs(rec_path)) {
+			free(pkg_data);
+			printf("embr: failed to prepare db path '%s'\n", rec_path);
+			return false;
+		}
+
+		{
+			int fd;
+			panutisysf_mkfile(rec_path);
+			fd = handle_open(rec_path);
+			if (fd < 0) {
+				free(pkg_data);
+				printf("embr: failed to write package record '%s'\n", rec_path);
+				return false;
+			}
+			
+			{
+				uint64_t zero = 0;
+				panutisysf_resize(fd, &zero);
+			}
+			
+			if (pkg_size > 0 && !write_all_fd(fd, pkg_data, pkg_size)) {
+				handle_close(fd);
+				free(pkg_data);
+				printf("embr: failed to write package record '%s'\n", rec_path);
+				return false;
+			}
+			
+			handle_close(fd);
+		}
+		free(pkg_data);
+		record_written = true;
+		record_is_new = (kind != EMBR_INSTALL_FRESH);
+	}
+
+	for (i = 0; i < script.count; i++) {
+		const embr_pkg_cmd_t* cmd = &script.cmds[i];
+		if (cmd->kind == EMBR_PKG_CMD_FILE || cmd->kind == EMBR_PKG_CMD_MKDIR) {
+			break;
+		}
+		
+		if (cmd->kind == EMBR_PKG_CMD_RUN) {
+			int ec = -1;
+			if (!run_pur_c(cmd->arg1, &ec)) {
+				remove_file_if_exists(record_is_new ? script_new_path : script_path);
+				return false;
+			}
+			
+			if (ec != 0) {
+				printf("embr: pre-install command failed (exit %d): ", ec);
+				print_escaped(cmd->arg1);
+				printf("\n");
+				remove_file_if_exists(record_is_new ? script_new_path : script_path);
+				return false;
+			}
+		}
+	}
+
+	for (i = 0; i < script.count; i++) {
+		const embr_pkg_cmd_t* cmd = &script.cmds[i];
+		if (cmd->kind != EMBR_PKG_CMD_MKDIR) {
+			continue;
+		}
+		
+		{
+			dirent_entry_t ent;
+			if (stat(cmd->arg1, &ent) == 0) {
+				if (ent.type != INODE_DIR) {
+					printf("embr: '%s' exists and is not a directory\n", cmd->arg1);
+					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+					remove_file_if_exists(record_is_new ? script_new_path : script_path);
+					return false;
+				}
+				
+				continue;
+			}
+			
+			if (mkdir(cmd->arg1) != 0) {
+				if (stat(cmd->arg1, &ent) != 0 || ent.type != INODE_DIR) {
+					printf("embr: failed to create directory '%s'\n", cmd->arg1);
+					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+					remove_file_if_exists(record_is_new ? script_new_path : script_path);
+					return false;
+				}
+			} else {
+				if (created_dir_count < EMBR_PKG_MAX_LINES) {
+					strcpy(created_dirs[created_dir_count++], cmd->arg1);
+				}
+			}
+		}
+	}
+
+	for (i = 0; i < script.count; i++) {
+		const embr_pkg_cmd_t* cmd = &script.cmds[i];
+		dirent_entry_t ent;
+		bool existed;
+
+		if (cmd->kind != EMBR_PKG_CMD_FILE) {
+			continue;
+		}
+
+		existed = (stat(cmd->arg2, &ent) == 0);
+		if (!copy_file_from_archive(pkgpath, cmd->arg1, cmd->arg2)) {
+			if (!existed) {
+				strcpy(created_files[created_file_count], cmd->arg2);
+				if (created_file_count < EMBR_PKG_MAX_FILES) {
+					created_file_count++;
+				}
+			}
+			
+			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			remove_file_if_exists(record_is_new ? script_new_path : script_path);
+			return false;
+		}
+
+		if (!existed && created_file_count < EMBR_PKG_MAX_FILES) {
+			strcpy(created_files[created_file_count++], cmd->arg2);
+		}
+	}
+
+	{
+		bool saw_file = false;
+		for (i = 0; i < script.count; i++) {
+			const embr_pkg_cmd_t* cmd = &script.cmds[i];
+			if (cmd->kind == EMBR_PKG_CMD_FILE) {
+				saw_file = true;
+				continue;
+			}
+			
+			if (saw_file && cmd->kind == EMBR_PKG_CMD_RUN) {
+				int ec = -1;
+				if (!run_pur_c(cmd->arg1, &ec) || ec != 0) {
+					printf("embr: post-install command failed (exit %d): ", ec);
+					print_escaped(cmd->arg1);
+					printf("\n");
+					printf("embr: package '%s' is incomplete (files installed, post-install failed)\n", info.name);
+					if (record_is_new) {
+						panutisysf_unlink(script_path);
+						panutisysf_rename(script_new_path, script_path);
+					}
+					
+					panutisysf_unlink(info_path);
+					return false;
+				}
+			}
+		}
+	}
+
+	if (kind != EMBR_INSTALL_FRESH) {
+		if (have_oldscript) {
+			for (i = 0; i < oldscript.count; i++) {
+				const embr_pkg_cmd_t* ocmd = &oldscript.cmds[i];
+				if (ocmd->kind != EMBR_PKG_CMD_FILE) {
+					continue;
+				}
+				
+				if (!script_has_files(&script, ocmd->arg2)) {
+					remove_file_if_exists(ocmd->arg2);
+				}
+			}
+		}
+
+		panutisysf_unlink(script_path);
+		if (panutisysf_rename(script_new_path, script_path) != 0) {
+			printf("embr: failed to activate new package record '%s'\n", script_path);
+			printf("embr: package '%s' may be incomplete\n", info.name);
+			panutisysf_unlink(info_path);
+			return false;
+		}
+	}
+
+	{
+		char* info_data = NULL;
+		size_t info_size = 0;
+		int fd;
+
+		if (!embr_ustar_read_file(pkgpath, ".embrpkg.info", &info_data, &info_size)) {
+			printf("embr: failed to read .embrpkg.info from package\n");
+			printf("embr: package '%s' may be incomplete\n", info.name);
+			return false;
+		}
+
+		panutisysf_mkfile(info_path);
+		fd = handle_open(info_path);
+		if (fd < 0) {
+			free(info_data);
+			printf("embr: failed to write package info '%s'\n", info_path);
+			return false;
+		}
+		
+		{
+			uint64_t zero = 0;
+			panutisysf_resize(fd, &zero);
+		}
+		
+		if (info_size > 0 && !write_all_fd(fd, info_data, info_size)) {
+			handle_close(fd);
+			free(info_data);
+			printf("embr: failed to write package info '%s'\n", info_path);
+			return false;
+		}
+		
+		handle_close(fd);
+		free(info_data);
+		info_written = true;
+	}
+
+	(void)record_written;
+	(void)info_written;
+
+	printf("installed: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
 	return true;
 }
