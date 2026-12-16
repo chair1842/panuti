@@ -257,4 +257,4 @@ package: panuti_kern
 	rm -rf pkgstage panuti-kernel.embrpkg
 	mkdir -p pkgstage
 	$(MAKE) install-kernel DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr BOOTDIR=/boot
-	$(MKEMBRPKG) pkgstage pkernel $(VERSION) $(PKGVER) "Panuti kernel"
+	$(MKEMBRPKG) pkgstage kernel $(VERSION) $(PKGVER) "Panuti kernel"
