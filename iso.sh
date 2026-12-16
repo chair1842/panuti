@@ -59,9 +59,19 @@ rm -f isodir/usr/bin/*
 cp sysroot/usr/bin/* isodir/usr/bin/
 cp pinstall/assets/grubboot.bin isodir/install/grubboot.bin
 cat > isodir/boot/grub/grub.cfg << EOF
-set timeout=2
+set timeout=5
 set default=0
-menuentry "panuti" {
+
+insmod all_video
+insmod gfxterm
+set gfxmode=auto
+set gfxpayload=keep
+terminal_output gfxterm
+
+set menu_color_normal=cyan/black
+set menu_color_highlight=black/cyan
+
+menuentry "Panuti" {
 	multiboot2 /boot/panuti_kern
 	module2 /boot/pint
 }
