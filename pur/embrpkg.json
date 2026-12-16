@@ -6,5 +6,7 @@
 	"author": "chair1842",
 	"license": "GPL-2.0-or-later",
 	"homepage": "https://github.com/chair1842/panuti",
-	"stage": "pkgstage"
+	"stage": "pkgstage",
+	"requires": ["pint"],
+	"post": ["echo add my target to default.target require ok :)?"]
 }
