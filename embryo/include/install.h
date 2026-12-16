@@ -3,6 +3,8 @@
 #ifndef EMBR_INSTALL_H
 #define EMBR_INSTALL_H
 
-bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade);
+#define EMBR_DEFAULT_ROOT "/dkr"
+
+bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, bool downgrade);
 
 #endif

@@ -278,7 +278,6 @@ static void rollback_created(
     const char (*created_dirs)[EMBR_PKG_LINE_MAX], size_t ndirs
 ) {
 	size_t i;
-
 	for (i = nfiles; i > 0; i--) {
 		remove_file_if_exists(created_files[i - 1]);
 	}
@@ -299,7 +298,163 @@ static bool script_has_files(const embr_pkg_script_t* script, const char* dest) 
 	return false;
 }
 
-bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
+static bool join_root_path(const char* root, const char* dest, char* out, size_t outsz) {
+	size_t rlen = strlen(root);
+	size_t dlen = strlen(dest);
+	size_t need;
+	size_t off = 0;
+
+	if (!root || !dest || dest[0] != '/') {
+		return false;
+	}
+
+	while (rlen > 1 && root[rlen - 1] == '/') {
+		rlen--;
+	}
+
+	if (rlen == 1 && root[0] == '/') {
+		need = dlen + 1;
+		if (need > outsz) {
+			return false;
+		}
+		
+		memcpy(out, dest, dlen + 1);
+		return true;
+	}
+
+	need = rlen + dlen + 1;
+	if (need > outsz) {
+		return false;
+	}
+
+	memcpy(out, root, rlen);
+	off = rlen;
+	memcpy(out + off, dest, dlen + 1);
+	return true;
+}
+
+static bool root_is_writable(const char* root) {
+	char probe[512];
+	int fd;
+	uint64_t zero = 0;
+	static const char suffix[] = "/.embr-write-test";
+
+	if (strlen(root) + sizeof(suffix) > sizeof(probe)) {
+		return false;
+	}
+
+	strcpy(probe, root);
+	strcat(probe, suffix);
+
+	panutisysf_mkfile(probe);
+	fd = handle_open(probe);
+	if (fd < 0) {
+		return false;
+	}
+
+	(void)panutisysf_resize(fd, &zero);
+	handle_close(fd);
+	panutisysf_unlink(probe);
+	return true;
+}
+
+static bool dbdir_for_root(const char* root, char* out, size_t outsz) {
+	size_t rlen = strlen(root);
+	const char* suffix = EMBR_IPKG_SUBDIR;
+	size_t slen = strlen(suffix);
+	size_t need;
+
+	while (rlen > 1 && root[rlen - 1] == '/') {
+		rlen--;
+	}
+
+	if (rlen == 1 && root[0] == '/') {
+		need = slen + 1;
+		if (need > outsz) {
+			return false;
+		}
+		
+		memcpy(out, suffix, slen + 1);
+		return true;
+	}
+
+	need = rlen + slen + 1;
+	if (need > outsz) {
+		return false;
+	}
+	
+	memcpy(out, root, rlen);
+	memcpy(out + rlen, suffix, slen + 1);
+	return true;
+}
+
+static void print_run_commands(const embr_pkg_script_t* script) {
+	size_t i;
+	bool saw_file = false;
+	size_t pre = 0;
+	size_t post = 0;
+
+	for (i = 0; i < script->count; i++) {
+		if (script->cmds[i].kind == EMBR_PKG_CMD_RUN) {
+			if (saw_file) {
+				post++;
+			} else {
+				pre++;
+			}
+		} else if (script->cmds[i].kind == EMBR_PKG_CMD_FILE) {
+			saw_file = true;
+		}
+	}
+
+	if (pre == 0 && post == 0) {
+		return;
+	}
+
+	printf("\nrun commands (will NOT be executed with -r; run after first boot):\n");
+	if (pre > 0) {
+		printf("  pre-install:\n");
+		saw_file = false;
+		for (i = 0; i < script->count; i++) {
+			if (script->cmds[i].kind == EMBR_PKG_CMD_FILE) {
+				saw_file = true;
+				continue;
+			}
+			
+			if (!saw_file && script->cmds[i].kind == EMBR_PKG_CMD_RUN) {
+				printf("    - ");
+				print_escaped(script->cmds[i].arg1);
+				printf("\n");
+			}
+		}
+	}
+	
+	if (post > 0) {
+		printf("  post-install:\n");
+		saw_file = false;
+		for (i = 0; i < script->count; i++) {
+			if (script->cmds[i].kind == EMBR_PKG_CMD_FILE) {
+				saw_file = true; continue;
+			}
+			
+			if (saw_file && script->cmds[i].kind == EMBR_PKG_CMD_RUN) {
+				printf("    - ");
+				print_escaped(script->cmds[i].arg1);
+				printf("\n");
+			}
+		}
+	}
+}
+
+static bool has_run_commands(const embr_pkg_script_t* script) {
+	size_t i;
+	for (i = 0; i < script->count; i++) {
+		if (script->cmds[i].kind == EMBR_PKG_CMD_RUN) return true;
+	}
+	
+	return false;
+}
+
+bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, bool downgrade) {
 	// uhh what the actual fuck
 	embr_pkginfo_t info;
 	embr_pkg_script_t script;
@@ -312,13 +467,36 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 	char info_path[512];
 	char script_path[512];
 	char script_new_path[560];
+	char dbdir[512];
 	bool record_written = false;
 	bool record_is_new = false;
 	bool info_written = false;
+	bool use_root = false;
 	char created_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
 	size_t created_file_count = 0;
 	char created_dirs[EMBR_PKG_MAX_LINES][EMBR_PKG_LINE_MAX];
 	size_t created_dir_count = 0;
+
+	if (!root || root[0] == '\0') {
+		root = EMBR_DEFAULT_ROOT;
+	}
+	if (root[0] != '/') {
+		printf("embr: root must be an absolute path: '%s'\n", root);
+		return false;
+	}
+
+	{
+		const char* p = root;
+		while (*p) {
+			if (p[0] == '/' && p[1] == '.' && p[2] == '.' && (p[3] == '/' || p[3] == '\0')) {
+				printf("embr: unsafe root path: '%s'\n", root);
+				return false;
+			}
+			p++;
+		}
+	}
+	
+	use_root = (strcmp(root, EMBR_DEFAULT_ROOT) != 0);
 
 	if (!embr_ustar_info(pkgpath, &info)) {
 		return false;
@@ -332,15 +510,58 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 		return false;
 	}
 
-	if (!embr_db_check_state(info.name, info.pkgver, reinstall, downgrade, &kind)) {
+	if (!dbdir_for_root(root, dbdir, sizeof(dbdir))) {
+		printf("embr: root path is too long\n");
 		return false;
 	}
 
-	if (!embr_db_check_conflicts(info.name, &script)) {
+	if (!embr_db_check_state(dbdir, info.name, info.pkgver, reinstall, downgrade, &kind)) {
 		return false;
 	}
 
-	if (!embr_db_check_deps(info.requires)) {
+	{
+		dirent_entry_t rent;
+		if (stat(root, &rent) != 0) {
+			printf("embr: root '%s' does not exist\n", root);
+			return false;
+		}
+		
+		if (rent.type != INODE_DIR) {
+			printf("embr: root '%s' is not a directory\n", root);
+			return false;
+		}
+		
+		if (!root_is_writable(root)) {
+			printf("embr: root '%s' is not writable\n", root);
+			return false;
+		}
+	}
+
+	{
+		embr_pkg_script_t rooted;
+		memset(&rooted, 0, sizeof(rooted));
+		rooted.count = script.count;
+		for (i = 0; i < script.count; i++) {
+			rooted.cmds[i] = script.cmds[i];
+			if (script.cmds[i].kind == EMBR_PKG_CMD_MKDIR) {
+				if (!join_root_path(root, script.cmds[i].arg1, rooted.cmds[i].arg1, sizeof(rooted.cmds[i].arg1))) {
+					printf("embr: target path is too long for '%s'\n", script.cmds[i].arg1);
+					return false;
+				}
+			} else if (script.cmds[i].kind == EMBR_PKG_CMD_FILE) {
+				if (!join_root_path(root, script.cmds[i].arg2, rooted.cmds[i].arg2, sizeof(rooted.cmds[i].arg2))) {
+					printf("embr: target path is too long for '%s'\n", script.cmds[i].arg2);
+					return false;
+				}
+			}
+		}
+		
+		if (!embr_db_check_conflicts(dbdir, info.name, &rooted)) {
+			return false;
+		}
+	}
+
+	if (!embr_db_check_deps(dbdir, info.requires)) {
 		return false;
 	}
 
@@ -354,15 +575,22 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 
 	printf("\033[97m%s %s (pkgver %s)\033[0m\n", info.name, info.version, info.pkgver_str);
 	printf("action: %s\n", install_kind_name(kind));
+	printf("root: %s\n", root);
 	printf("files: %zu, directories: %zu\n", file_count, dir_count);
 
-	if (!confirm_run_commands(&script)) {
-		return false;
+	if (use_root) {
+		if (has_run_commands(&script)) {
+			print_run_commands(&script);
+		}
+	} else {
+		if (!confirm_run_commands(&script)) {
+			return false;
+		}
 	}
 
 	if (
-		!embr_db_pkginfo_path(info.name, info_path, sizeof(info_path)) ||
-	    !embr_db_pkgscript_path(info.name, script_path, sizeof(script_path))
+		!embr_db_pkginfo_path(dbdir, info.name, info_path, sizeof(info_path)) ||
+	    !embr_db_pkgscript_path(dbdir, info.name, script_path, sizeof(script_path))
 	) {
 		printf("embr: package name is too long: '%s'\n", info.name);
 		return false;
@@ -378,15 +606,46 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 
 	if (kind != EMBR_INSTALL_FRESH) {
 		bool found = false;
-		if (embr_db_read_script(info.name, &oldscript, &found) && found) {
+		if (embr_db_read_script(dbdir, info.name, &oldscript, &found) && found) {
 			have_oldscript = true;
 		}
 	}
 
-	if (!ensure_dir_exists("/dkr") || !ensure_dir_exists("/dkr/pda") ||
-	    !ensure_dir_exists("/dkr/pda/embr") || !ensure_dir_exists(EMBR_IPKG_DIR)) {
-		printf("embr: failed to create package db directory '%s'\n", EMBR_IPKG_DIR);
-		return false;
+	{
+		char p[512];
+		size_t rlen = strlen(root);
+		while (rlen > 1 && root[rlen - 1] == '/') rlen--;
+		if (rlen == 1 && root[0] == '/') {
+			p[0] = '\0';
+		} else {
+			memcpy(p, root, rlen);
+			p[rlen] = '\0';
+		}
+		
+		{
+			char d1[512];
+			char d2[512];
+			char d3[512];
+			if (rlen == 1 && root[0] == '/') {
+				strcpy(d1, "/pda");
+				strcpy(d2, "/pda/embr");
+				strcpy(d3, "/pda/embr/ipkg");
+			} else {
+				size_t plen = strlen(p);
+				if (plen + 5 >= sizeof(d1) || plen + 10 >= sizeof(d2) || plen + 15 >= sizeof(d3)) {
+					printf("embr: root path is too long\n");
+					return false;
+				}
+				
+				strcpy(d1, p); strcat(d1, "/pda");
+				strcpy(d2, p); strcat(d2, "/pda/embr");
+				strcpy(d3, p); strcat(d3, "/pda/embr/ipkg");
+			}
+			if (!ensure_dir_exists(d1) || !ensure_dir_exists(d2) || !ensure_dir_exists(d3)) {
+				printf("embr: failed to create package db directory '%s'\n", dbdir);
+				return false;
+			}
+		}
 	}
 
 	{
@@ -429,45 +688,56 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 			
 			handle_close(fd);
 		}
+		
 		free(pkg_data);
 		record_written = true;
 		record_is_new = (kind != EMBR_INSTALL_FRESH);
 	}
 
-	for (i = 0; i < script.count; i++) {
-		const embr_pkg_cmd_t* cmd = &script.cmds[i];
-		if (cmd->kind == EMBR_PKG_CMD_FILE || cmd->kind == EMBR_PKG_CMD_MKDIR) {
-			break;
-		}
-		
-		if (cmd->kind == EMBR_PKG_CMD_RUN) {
-			int ec = -1;
-			if (!run_pur_c(cmd->arg1, &ec)) {
-				remove_file_if_exists(record_is_new ? script_new_path : script_path);
-				return false;
+	if (!use_root) {
+		for (i = 0; i < script.count; i++) {
+			const embr_pkg_cmd_t* cmd = &script.cmds[i];
+			if (cmd->kind == EMBR_PKG_CMD_FILE || cmd->kind == EMBR_PKG_CMD_MKDIR) {
+				break;
 			}
 			
-			if (ec != 0) {
-				printf("embr: pre-install command failed (exit %d): ", ec);
-				print_escaped(cmd->arg1);
-				printf("\n");
-				remove_file_if_exists(record_is_new ? script_new_path : script_path);
-				return false;
+			if (cmd->kind == EMBR_PKG_CMD_RUN) {
+				int ec = -1;
+				if (!run_pur_c(cmd->arg1, &ec)) {
+					remove_file_if_exists(record_is_new ? script_new_path : script_path);
+					return false;
+				}
+				
+				if (ec != 0) {
+					printf("embr: pre-install command failed (exit %d): ", ec);
+					print_escaped(cmd->arg1);
+					printf("\n");
+					remove_file_if_exists(record_is_new ? script_new_path : script_path);
+					return false;
+				}
 			}
 		}
 	}
 
 	for (i = 0; i < script.count; i++) {
 		const embr_pkg_cmd_t* cmd = &script.cmds[i];
+		char target[EMBR_PKG_LINE_MAX];
 		if (cmd->kind != EMBR_PKG_CMD_MKDIR) {
 			continue;
 		}
 		
+		if (!join_root_path(root, cmd->arg1, target, sizeof(target))) {
+			printf("embr: target path is too long for '%s'\n", cmd->arg1);
+			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			remove_file_if_exists(record_is_new ? script_new_path : script_path);
+			return false;
+		}
+		
 		{
 			dirent_entry_t ent;
-			if (stat(cmd->arg1, &ent) == 0) {
+			if (stat(target, &ent) == 0) {
 				if (ent.type != INODE_DIR) {
-					printf("embr: '%s' exists and is not a directory\n", cmd->arg1);
+					printf("embr: '%s' exists and is not a directory\n", target);
 					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 					remove_file_if_exists(record_is_new ? script_new_path : script_path);
 					return false;
@@ -476,16 +746,16 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 				continue;
 			}
 			
-			if (mkdir(cmd->arg1) != 0) {
-				if (stat(cmd->arg1, &ent) != 0 || ent.type != INODE_DIR) {
-					printf("embr: failed to create directory '%s'\n", cmd->arg1);
+			if (mkdir(target) != 0) {
+				if (stat(target, &ent) != 0 || ent.type != INODE_DIR) {
+					printf("embr: failed to create directory '%s'\n", target);
 					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 					remove_file_if_exists(record_is_new ? script_new_path : script_path);
 					return false;
 				}
 			} else {
 				if (created_dir_count < EMBR_PKG_MAX_LINES) {
-					strcpy(created_dirs[created_dir_count++], cmd->arg1);
+					strcpy(created_dirs[created_dir_count++], target);
 				}
 			}
 		}
@@ -495,15 +765,23 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 		const embr_pkg_cmd_t* cmd = &script.cmds[i];
 		dirent_entry_t ent;
 		bool existed;
+		char target[EMBR_PKG_LINE_MAX];
 
 		if (cmd->kind != EMBR_PKG_CMD_FILE) {
 			continue;
 		}
 
-		existed = (stat(cmd->arg2, &ent) == 0);
-		if (!copy_file_from_archive(pkgpath, cmd->arg1, cmd->arg2)) {
+		if (!join_root_path(root, cmd->arg2, target, sizeof(target))) {
+			printf("embr: target path is too long for '%s'\n", cmd->arg2);
+			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+			remove_file_if_exists(record_is_new ? script_new_path : script_path);
+			return false;
+		}
+
+		existed = (stat(target, &ent) == 0);
+		if (!copy_file_from_archive(pkgpath, cmd->arg1, target)) {
 			if (!existed) {
-				strcpy(created_files[created_file_count], cmd->arg2);
+				strcpy(created_files[created_file_count], target);
 				if (created_file_count < EMBR_PKG_MAX_FILES) {
 					created_file_count++;
 				}
@@ -515,11 +793,11 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 		}
 
 		if (!existed && created_file_count < EMBR_PKG_MAX_FILES) {
-			strcpy(created_files[created_file_count++], cmd->arg2);
+			strcpy(created_files[created_file_count++], target);
 		}
 	}
 
-	{
+	if (!use_root) {
 		bool saw_file = false;
 		for (i = 0; i < script.count; i++) {
 			const embr_pkg_cmd_t* cmd = &script.cmds[i];
@@ -551,12 +829,17 @@ bool embr_cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
 		if (have_oldscript) {
 			for (i = 0; i < oldscript.count; i++) {
 				const embr_pkg_cmd_t* ocmd = &oldscript.cmds[i];
+				char target[EMBR_PKG_LINE_MAX];
 				if (ocmd->kind != EMBR_PKG_CMD_FILE) {
 					continue;
 				}
 				
 				if (!script_has_files(&script, ocmd->arg2)) {
-					remove_file_if_exists(ocmd->arg2);
+					if (!join_root_path(root, ocmd->arg2, target, sizeof(target))) {
+						printf("embr: failed to compute old file path for '%s'\n", ocmd->arg2);
+						continue;
+					}
+					remove_file_if_exists(target);
 				}
 			}
 		}

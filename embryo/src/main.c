@@ -13,7 +13,7 @@ static void usage(void) {
 	printf("commands:\n");
 	printf("  info <package.embrpkg> - show package metadata\n");
 	printf("  verify <package.embrpkg> - verify package metadata and script\n");
-	printf("  install [--reinstall] [--downgrade] <package.embrpkg> - validate package for install (for now)\n");
+	printf("  install [-r <root>] [--reinstall] [--downgrade] <package.embrpkg> - install a package\n");
 }
 
 static bool cmd_info(const char* pkgpath) {
@@ -54,8 +54,8 @@ static bool cmd_verify(const char* pkgpath) {
 	return true;
 }
 
-static bool cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
-	return embr_cmd_install(pkgpath, reinstall, downgrade);
+static bool cmd_install(const char* pkgpath, const char* root, bool reinstall, bool downgrade) {
+	return embr_cmd_install(pkgpath, root, reinstall, downgrade);
 }
 
 int main(int argc, char** argv) {
@@ -89,6 +89,7 @@ int main(int argc, char** argv) {
 		bool reinstall = false;
 		bool downgrade = false;
 		const char* pkgpath = NULL;
+		const char* root = EMBR_DEFAULT_ROOT;
 		int i;
 
 		for (i = 2; i < argc; i++) {
@@ -99,6 +100,16 @@ int main(int argc, char** argv) {
 
 			if (strcmp(argv[i], "--downgrade") == 0) {
 				downgrade = true;
+				continue;
+			}
+
+			if (strcmp(argv[i], "-r") == 0) {
+				if (i + 1 >= argc) {
+					printf("embr: install: -r expects a root path\n");
+					return 1;
+				}
+				
+				root = argv[++i];
 				continue;
 			}
 
@@ -117,11 +128,11 @@ int main(int argc, char** argv) {
 
 		if (!pkgpath) {
 			printf("embr: install: expected a package path\n");
-			printf("usage: embr install [--reinstall] [--downgrade] <package.embrpkg>\n");
+			printf("usage: embr install [-r <root>] [--reinstall] [--downgrade] <package.embrpkg>\n");
 			return 1;
 		}
 
-		return cmd_install(pkgpath, reinstall, downgrade) ? 0 : 1;
+		return cmd_install(pkgpath, root, reinstall, downgrade) ? 0 : 1;
 	}
 
 	printf("embr: unknown command '%s'\n", argv[1]);

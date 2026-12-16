@@ -35,7 +35,7 @@ static bool has_suffix(const char* s, const char* suffix) {
 	return strcmp(s + (slen - suflen), suffix) == 0;
 }
 
-bool embr_db_pkginfo_path(const char* name, char* out, size_t outsz) {
+bool embr_db_pkginfo_path(const char* dbdir, const char* name, char* out, size_t outsz) {
 	char file[256];
 
 	if (strlen(name) + strlen(".embrpkg.info") + 1 > sizeof(file)) {
@@ -44,10 +44,10 @@ bool embr_db_pkginfo_path(const char* name, char* out, size_t outsz) {
 
 	strcpy(file, name);
 	strcat(file, ".embrpkg.info");
-	return path_join2(out, outsz, EMBR_IPKG_DIR, file);
+	return path_join2(out, outsz, dbdir, file);
 }
 
-bool embr_db_pkgscript_path(const char* name, char* out, size_t outsz) {
+bool embr_db_pkgscript_path(const char* dbdir, const char* name, char* out, size_t outsz) {
 	char file[256];
 
 	if (strlen(name) + strlen(".embrpkg.pkg") + 1 > sizeof(file)) {
@@ -56,7 +56,7 @@ bool embr_db_pkgscript_path(const char* name, char* out, size_t outsz) {
 
 	strcpy(file, name);
 	strcat(file, ".embrpkg.pkg");
-	return path_join2(out, outsz, EMBR_IPKG_DIR, file);
+	return path_join2(out, outsz, dbdir, file);
 }
 
 static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) {
@@ -138,7 +138,7 @@ static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) 
 	return true;
 }
 
-bool embr_db_read_info(const char* name, embr_pkginfo_t* out, bool* found) {
+bool embr_db_read_info(const char* dbdir, const char* name, embr_pkginfo_t* out, bool* found) {
 	char path[512];
 	char* data = NULL;
 	size_t size = 0;
@@ -147,7 +147,7 @@ bool embr_db_read_info(const char* name, embr_pkginfo_t* out, bool* found) {
 
 	*found = false;
 
-	if (!embr_db_pkginfo_path(name, path, sizeof(path))) {
+	if (!embr_db_pkginfo_path(dbdir, name, path, sizeof(path))) {
 		printf("embr: package name is too long: '%s'\n", name);
 		return false;
 	}
@@ -168,7 +168,7 @@ bool embr_db_read_info(const char* name, embr_pkginfo_t* out, bool* found) {
 	return ok;
 }
 
-bool embr_db_read_script(const char* name, embr_pkg_script_t* out, bool* found) {
+bool embr_db_read_script(const char* dbdir, const char* name, embr_pkg_script_t* out, bool* found) {
 	char path[512];
 	char* data = NULL;
 	size_t size = 0;
@@ -177,7 +177,7 @@ bool embr_db_read_script(const char* name, embr_pkg_script_t* out, bool* found) 
 
 	*found = false;
 
-	if (!embr_db_pkgscript_path(name, path, sizeof(path))) {
+	if (!embr_db_pkgscript_path(dbdir, name, path, sizeof(path))) {
 		printf("embr: package name is too long: '%s'\n", name);
 		return false;
 	}
@@ -199,6 +199,7 @@ bool embr_db_read_script(const char* name, embr_pkg_script_t* out, bool* found) 
 }
 
 bool embr_db_check_state(
+	const char* dbdir,
 	const char* pkgname,
 	long new_pkgver,
 	bool reinstall,
@@ -212,18 +213,18 @@ bool embr_db_check_state(
 
 	*kind_out = EMBR_INSTALL_FRESH;
 
-	if (!embr_db_read_info(pkgname, &oldinfo, &info_found)) {
+	if (!embr_db_read_info(dbdir, pkgname, &oldinfo, &info_found)) {
 		return false;
 	}
 
-	if (!embr_db_read_script(pkgname, &oldscript, &script_found)) {
+	if (!embr_db_read_script(dbdir, pkgname, &oldscript, &script_found)) {
 		return false;
 	}
 
 	if (script_found && !info_found) {
 		printf(
 			"embr: package '%s' appears half-installed (%s exists but info is missing)\n",
-			pkgname, EMBR_IPKG_DIR
+			pkgname, dbdir
 		);
 		
 		printf("embr: clean up the half-install before installing\n");
@@ -265,12 +266,12 @@ bool embr_db_check_state(
 	return true;
 }
 
-static bool pkg_owns_dest(const char* pkgname, const char* dest) {
+static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* dest) {
 	embr_pkg_script_t script;
 	bool found = false;
 	size_t i;
 
-	if (!embr_db_read_script(pkgname, &script, &found)) {
+	if (!embr_db_read_script(dbdir, pkgname, &script, &found)) {
 		return false;
 	}
 
@@ -287,14 +288,20 @@ static bool pkg_owns_dest(const char* pkgname, const char* dest) {
 	return false;
 }
 
-static bool owner_of_dest(const char* self_name, const char* dest, char* owner_out, size_t owner_out_sz) {
+static bool owner_of_dest(
+	const char* dbdir,
+	const char* self_name,
+	const char* dest,
+	char* owner_out,
+	size_t owner_out_sz
+) {
 	int fd;
 	dirent_entry_t ent;
 	int rc;
 
 	owner_out[0] = '\0';
 
-	fd = handle_open(EMBR_IPKG_DIR);
+	fd = handle_open(dbdir);
 	if (fd < 0) {
 		return true;
 	}
@@ -319,7 +326,7 @@ static bool owner_of_dest(const char* self_name, const char* dest, char* owner_o
 			continue;
 		}
 
-		if (pkg_owns_dest(name, dest)) {
+		if (pkg_owns_dest(dbdir, name, dest)) {
 			size_t n = strlen(name);
 			if (n >= owner_out_sz) {
 				n = owner_out_sz - 1;
@@ -381,7 +388,7 @@ static bool mkdir_planned_before(const embr_pkg_script_t* script, size_t index, 
 	return false;
 }
 
-bool embr_db_check_conflicts(const char* pkgname, const embr_pkg_script_t* script) {
+bool embr_db_check_conflicts(const char* dbdir, const char* pkgname, const embr_pkg_script_t* script) {
 	size_t i;
 
 	for (i = 0; i < script->count; i++) {
@@ -394,13 +401,13 @@ bool embr_db_check_conflicts(const char* pkgname, const embr_pkg_script_t* scrip
 
 			if (stat(cmd->arg2, &ent) == 0) {
 				owner[0] = '\0';
-				if (!owner_of_dest(pkgname, cmd->arg2, owner, sizeof(owner))) {
+				if (!owner_of_dest(dbdir, pkgname, cmd->arg2, owner, sizeof(owner))) {
 					printf("embr: failed to check ownership for '%s'\n", cmd->arg2);
 					return false;
 				}
 
 				if (owner[0] == '\0') {
-					if (!pkg_owns_dest(pkgname, cmd->arg2)) {
+					if (!pkg_owns_dest(dbdir, pkgname, cmd->arg2)) {
 						printf("embr: conflict: '%s' already exists and is not owned by '%s'\n", cmd->arg2, pkgname);
 						return false;
 					}
@@ -427,18 +434,18 @@ bool embr_db_check_conflicts(const char* pkgname, const embr_pkg_script_t* scrip
 	return true;
 }
 
-static bool dep_is_installed(const char* name) {
+static bool dep_is_installed(const char* dbdir, const char* name) {
 	embr_pkginfo_t info;
 	bool found = false;
 
-	if (!embr_db_read_info(name, &info, &found)) {
+	if (!embr_db_read_info(dbdir, name, &info, &found)) {
 		return false;
 	}
 
 	return found;
 }
 
-bool embr_db_check_deps(const char* requires) {
+bool embr_db_check_deps(const char* dbdir, const char* requires) {
 	char buf[EMBR_FIELD_MAX];
 	size_t i = 0;
 
@@ -475,7 +482,7 @@ bool embr_db_check_deps(const char* requires) {
 			continue;
 		}
 
-		if (!dep_is_installed(tok)) {
+		if (!dep_is_installed(dbdir, tok)) {
 			printf("embr: missing dependency '%s'\n", tok);
 			return false;
 		}
