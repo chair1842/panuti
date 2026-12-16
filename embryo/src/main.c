@@ -5,7 +5,7 @@
 #include "tar.h"
 #include <stdio.h>
 #include <string.h>
-#include "instdb.h"
+#include "install.h"
 
 static void usage(void) {
 	printf("embryo - embr - the panuti package manager\n\n");
@@ -54,52 +54,8 @@ static bool cmd_verify(const char* pkgpath) {
 	return true;
 }
 
-static const char* install_kind_name(embr_install_kind_t kind) {
-	switch (kind) {
-	case EMBR_INSTALL_FRESH:
-		return "fresh install";
-	case EMBR_INSTALL_UPGRADE:
-		return "upgrade";
-	case EMBR_INSTALL_REINSTALL:
-		return "reinstall";
-	case EMBR_INSTALL_DOWNGRADE:
-		return "downgrade";
-	default:
-		return "install";
-	}
-}
-
 static bool cmd_install(const char* pkgpath, bool reinstall, bool downgrade) {
-	embr_pkginfo_t info;
-	embr_pkg_script_t script;
-	embr_install_kind_t kind;
-
-	if (!embr_ustar_info(pkgpath, &info)) {
-		return false;
-	}
-
-	if (!embr_pkg_read(pkgpath, &script)) {
-		return false;
-	}
-
-	if (!embr_pkg_check_archive(pkgpath, &script)) {
-		return false;
-	}
-
-	if (!embr_db_check_state(info.name, info.pkgver, reinstall, downgrade, &kind)) {
-		return false;
-	}
-
-	if (!embr_db_check_conflicts(info.name, &script)) {
-		return false;
-	}
-
-	if (!embr_db_check_deps(info.requires)) {
-		return false;
-	}
-
-	printf("ok: %s %s (pkgver %s): %s\n", info.name, info.version, info.pkgver_str, install_kind_name(kind));
-	return true;
+	return embr_cmd_install(pkgpath, reinstall, downgrade);
 }
 
 int main(int argc, char** argv) {
