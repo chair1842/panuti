@@ -24,6 +24,8 @@ LIBINCDIR=lib/include
 
 CPPFLAGS:=$(CPPFLAGS) -I$(LIBINCDIR)
 
+VERSION?=0.5
+PKGVER?=1
 NAME=pcrutils
 LIB=$(LIBBUILDDIR)/lib$(NAME).a
 
@@ -65,3 +67,9 @@ install-pcrutils: all
 	cp $(BINARIES) $(DESTDIR)$(BINDIR)/
 
 -include $(LIBDEPS)
+
+package: $(BINARIES)
+	rm -rf pkgstage $(NAME).embrpkg
+	mkdir -p pkgstage
+	$(MAKE) install-pcrutils DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
+	$(MKEMBRPKG) pkgstage $(NAME) $(VERSION) $(PKGVER) "Panuti core utilities"

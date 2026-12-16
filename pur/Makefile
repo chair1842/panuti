@@ -18,6 +18,8 @@ INCLUDEDIR?=$(PREFIX)/include
 
 CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
 
+VERSION?=0.5
+PKGVER?=1
 NAME=pur
 SRCS:=$(wildcard src/*.c)
 OBJS:=$(SRCS:.c=.o)
@@ -45,3 +47,9 @@ install-pur: $(BINARY)
 	cp $(BINARY) $(DESTDIR)$(BINDIR)/$(NAME)
 
 -include $(DEPS)
+
+package: $(BINARY)
+	rm -rf pkgstage $(NAME).embrpkg
+	mkdir -p pkgstage
+	$(MAKE) install DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
+	$(MKEMBRPKG) pkgstage $(NAME) $(VERSION) $(PKGVER) "$(NAME)"

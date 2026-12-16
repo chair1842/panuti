@@ -21,3 +21,5 @@ export CPPFLAGS=''
 # Configure the cross-compiler to use the desired system root.
 export SYSROOT="$(pwd)/sysroot"
 export CC="$CC --sysroot=$SYSROOT"
+
+export MKEMBRPKG="$(pwd)/mkembrpkg.sh"

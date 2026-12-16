@@ -24,6 +24,8 @@ LIBINCDIR=libincl
 
 CPPFLAGS:=$(CPPFLAGS) -Iinclude -I$(LIBINCDIR)
 
+VERSION?=0.2
+PKGVER?=1
 NAME=logd
 BINARY=$(NAME)
 LIB=$(LIBBUILDDIR)/lib$(NAME).a
@@ -74,3 +76,9 @@ install-headers:
 
 -include $(DEPS)
 -include $(LIBDEPS)
+
+package: $(BINARY)
+	rm -rf pkgstage $(NAME).embrpkg
+	mkdir -p pkgstage
+	$(MAKE) install-logd DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
+	$(MKEMBRPKG) pkgstage $(NAME) $(VERSION) $(PKGVER) "Panuti log daemon"

@@ -4,3 +4,5 @@ sysroot
 qemu.log
 compile_commands.json
 .vscode
+*.embrpkg
+pkgstage/

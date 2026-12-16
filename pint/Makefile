@@ -18,6 +18,8 @@ INCLUDEDIR?=$(PREFIX)/include
 CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
 CPPFLAGS:=$(CPPFLAGS) -Iinclude
 
+VERSION?=0.5
+PKGVER?=1
 NAME=pint
 SRCS:=$(wildcard src/*.c)
 OBJS:=$(SRCS:.c=.o)
@@ -45,3 +47,9 @@ install-pint: $(BINARY)
 	cp $(BINARY) $(DESTDIR)$(BOOTDIR)/$(NAME)
 
 -include $(DEPS)
+
+package: $(BINARY)
+	rm -rf pkgstage $(NAME).embrpkg
+	mkdir -p pkgstage
+	$(MAKE) install DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr BOOTDIR=/boot
+	$(MKEMBRPKG) pkgstage $(NAME) $(VERSION) $(PKGVER) "$(NAME)"
