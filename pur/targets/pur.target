@@ -1,0 +1,3 @@
+kind=service
+exec=/dkr/usr/bin/pur
+restart=always

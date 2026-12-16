@@ -1,0 +1,4 @@
+kind=service
+exec=/dkr/usr/bin/dnsd
+restart=always
+requires=logd

@@ -77,8 +77,10 @@ install-headers:
 -include $(DEPS)
 -include $(LIBDEPS)
 
-package: $(BINARY)
+package: $(BINARY) targets/$(NAME).target
 	rm -rf pkgstage $(NAME).embrpkg
 	mkdir -p pkgstage
 	$(MAKE) install-dnsd DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
+	mkdir -p pkgstage/pda/pint/targets
+	cp targets/$(NAME).target pkgstage/pda/pint/targets/$(NAME).target
 	$(MKEMBRPKG) embrpkg.json

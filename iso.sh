@@ -16,31 +16,13 @@ kind=group
 requires=pur logd crond dnsd
 EOF
 
-cat > isodir/pda/pint/targets/pur.target << EOF
-kind=service
-exec=/dkr/usr/bin/pur
-restart=always
-EOF
-
-cat > isodir/pda/pint/targets/logd.target << EOF
-kind=service
-exec=/dkr/usr/bin/logd
-restart=always
-EOF
-
-cat > isodir/pda/pint/targets/dnsd.target << EOF
-kind=service
-exec=/dkr/usr/bin/dnsd
-restart=always
-requires=logd
-EOF
-
-cat > isodir/pda/pint/targets/crond.target << EOF
-kind=service
-exec=/dkr/usr/bin/crond
-restart=always
-requires=logd
-EOF
+for PROJECT in $PROJECTS; do
+	for TARGET in "$PROJECT"/targets/*.target; do
+		if [ -f "$TARGET" ]; then
+			cp "$TARGET" isodir/pda/pint/targets/
+		fi
+	done
+done
 
 touch isodir/pda/crontab
 

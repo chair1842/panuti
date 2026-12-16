@@ -1,0 +1,4 @@
+kind=service
+exec=/dkr/usr/bin/crond
+restart=always
+requires=logd

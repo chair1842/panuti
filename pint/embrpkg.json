@@ -6,5 +6,10 @@
 	"author": "chair1842",
 	"license": "GPL-2.0-or-later",
 	"homepage": "https://github.com/chair1842/panuti",
-	"stage": "pkgstage"
+	"stage": "pkgstage",
+	"post": [
+		"echo pint: please create /dkr/pda/pint/targets/default.target to select the system startup targets",
+		"echo example contents: kind=group",
+		"echo example contents: requires=pur logd crond dnsd"
+	]
 }
