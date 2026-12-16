@@ -71,9 +71,7 @@ int main(int argc, char** argv) {
 		}
 
 		return cmd_info(argv[2]) ? 0 : 1;
-	}
-
-	if (strcmp(argv[1], "verify") == 0) {
+	} else if (strcmp(argv[1], "verify") == 0) {
 		if (argc != 3) {
 			printf("embr: verify: expected a package path\n");
 			printf("usage: embr verify <package.embrpkg>\n");
