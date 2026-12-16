@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 
 #include "copy.h"
-
 #include <panuti/dirent.h>
 #include <panuti/handle.h>
 #include <panuti/inode_type.h>
 #include <panuti/registry.h>
 #include <panuti/stat.h>
-#include <panuti/syscall/syscallsf.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,20 +34,23 @@ static char* join_path(const char* dir, const char* name) {
 		return out;
 	}
 
-	bool slash = dir[dir_len - 1] == '/';
-	out = malloc(dir_len + name_len + (slash ? 0 : 1) + 1);
-	if (!out) {
-		return NULL;
+	{
+		bool slash = dir[dir_len - 1] == '/';
+		out = malloc(dir_len + name_len + (slash ? 0 : 1) + 1);
+		if (!out) {
+			return NULL;
+		}
+
+		memcpy(out, dir, dir_len);
+		i = dir_len;
+
+		if (!slash) {
+			out[i++] = '/';
+		}
+
+		memcpy(out + i, name, name_len + 1);
 	}
 
-	memcpy(out, dir, dir_len);
-	i = dir_len;
-
-	if (!slash) {
-		out[i++] = '/';
-	}
-
-	memcpy(out + i, name, name_len + 1);
 	return out;
 }
 
@@ -120,7 +122,7 @@ static int ensure_parents(const char* path) {
 	return 0;
 }
 
-static int copy_file(const char* src, const char* dst, size_t size, copy_status_fn on_file, void* user) {
+static int copy_file(const char* src, const char* dst) {
 	dirent_entry_t entry;
 	FILE* in;
 	FILE* out;
@@ -188,18 +190,10 @@ static int copy_file(const char* src, const char* dst, size_t size, copy_status_
 		failed = 1;
 	}
 
-	if (failed) {
-		return -1;
-	}
-
-	if (on_file) {
-		on_file(src, size, user);
-	}
-
-	return 0;
+	return failed ? -1 : 0;
 }
 
-static int copy_dir(const char* src, const char* dst, copy_status_fn on_file, void* user) {
+static int copy_dir(const char* src, const char* dst) {
 	int sfd = handle_open(src);
 	int failed = 0;
 	int rc;
@@ -230,12 +224,11 @@ static int copy_dir(const char* src, const char* dst, copy_status_fn on_file, vo
 		}
 
 		if (entry.type == INODE_DIR) {
-			if (ensure_dir(dst_path) != 0 ||
-					copy_dir(src_path, dst_path, on_file, user) != 0) {
+			if (ensure_dir(dst_path) != 0 || copy_dir(src_path, dst_path) != 0) {
 				failed = 1;
 			}
 		} else if (entry.type == INODE_FILE) {
-			if (copy_file(src_path, dst_path, entry.size, on_file, user) != 0) {
+			if (copy_file(src_path, dst_path) != 0) {
 				failed = 1;
 			}
 		}
@@ -267,7 +260,7 @@ static bool path_is_within(const char* path, const char* dir) {
 	return path[dir_len] == '\0' || path[dir_len] == '/';
 }
 
-int recursive_copy_ex(const char* src, const char* dst, copy_status_fn on_file, void* user) {
+int recursive_copy(const char* src, const char* dst) {
 	dirent_entry_t entry;
 
 	if (!src || !dst || src[0] == '\0' || dst[0] == '\0') {
@@ -295,17 +288,13 @@ int recursive_copy_ex(const char* src, const char* dst, copy_status_fn on_file, 
 			return -1;
 		}
 
-		return copy_dir(src, dst, on_file, user);
+		return copy_dir(src, dst);
 	}
 
 	if (entry.type == INODE_FILE) {
-		return copy_file(src, dst, entry.size, on_file, user);
+		return copy_file(src, dst);
 	}
 
 	printf("pinstall: copy: %s is not a file or directory\n", src);
 	return -1;
-}
-
-int recursive_copy(const char* src, const char* dst) {
-	return recursive_copy_ex(src, dst, NULL, NULL);
 }

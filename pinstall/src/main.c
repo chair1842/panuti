@@ -84,7 +84,6 @@ static void format_size(unsigned long long bytes, char* buffer) {
 	}
 }
 
-static unsigned long copied_files;
 
 static char disk_path[DISK_PATH_MAX];
 static char part_path[DISK_PATH_MAX];
@@ -373,15 +372,6 @@ static int prompt_disk_path(char* out, size_t cap) {
 	}
 }
 
-static void report_copied_file(const char* path, size_t size, void* user) {
-	char sizef[32];
-
-	(void)user;
-
-	copied_files++;
-	format_size((unsigned long long)size, sizef);
-	printf("  [%u] %s (%s)\n", (unsigned)copied_files, path, sizef);
-}
 
 static void put_le32(uint8_t* out, uint32_t value) {
 	out[0] = (uint8_t)(value & 0xFF);
@@ -601,26 +591,8 @@ static int rescan_and_check_partition(void) {
 }
 
 static int copy_system_files(void) {
-	printf("pinstall: copying /dkr/boot\n");
-	if (recursive_copy_ex("/dkr/boot/panuti_kern", "/pinstmnt/boot/panuti_kern", report_copied_file, NULL) != 0) {
-		return -1;
-	}
-	
-	if (recursive_copy_ex("/dkr/boot/pint", "/pinstmnt/boot/pint", report_copied_file, NULL) != 0) {
-		return -1;
-	}
-	
-	if (recursive_copy_ex("/dkr/boot/grub/grub.cfg", "/pinstmnt/boot/grub/grub.cfg", report_copied_file, NULL) != 0) {
-		return -1;
-	}
-	
-	printf("pinstall: copying /dkr/usr\n");
-	if (recursive_copy_ex("/dkr/usr", "/pinstmnt/usr", report_copied_file, NULL) != 0) {
-		return -1;
-	}
-
-	printf("pinstall: copying /dkr/pda\n");
-	if (recursive_copy_ex("/dkr/pda", "/pinstmnt/pda", report_copied_file, NULL) != 0) {
+	printf("pinstall: copying /dkr/boot/grub/grub.cfg\n");
+	if (recursive_copy("/dkr/boot/grub/grub.cfg", "/pinstmnt/boot/grub/grub.cfg") != 0) {
 		return -1;
 	}
 
@@ -631,7 +603,9 @@ int main(int argc, char** argv) {
 	(void)argc;
 	(void)argv;
 
-	printf("PINSTALL - PANUTI INSTALLER\n\n");
+	printf("PINSTALL - PANUTI INSTALLER\n");
+	printf("this installer sets up the disk environment but doesnt install any packages\n");
+	printf("you must install your own packages :)\n");
 
 	if (prompt_disk_path(disk_path, sizeof(disk_path)) != 0) {
 		return -1;
@@ -767,22 +741,32 @@ int main(int argc, char** argv) {
 		return -1;
 	}
 
-	printf("pinstall: copied %u files\n", (unsigned)copied_files);
 	printf("pinstall: removing installer from the target\n");
 
 	if (panutisysf_unlink("/pinstmnt/usr/bin/pinstall") != 0) {
-		unmount("/pinstmnt");
 		printf("pinstall: could not unlink pinstall from disk\n");
 		return -1;
 	}
 
-	unmount("/pinstmnt");
+	if (panutisysf_sync() != 0) {
+		printf("pinstall: could not sync all mounts\n");
+	}
 
 	printf("\nPINSTALL: INSTALLATION SUCCESFUL\n\n");
-	printf("Now you can:\n");
-	printf("  1. remove the CD\n");
-	printf("  2. and reboot\n\n");
-	printf("you can now proceed\n");
+	printf("Now you can install packages to the disk environment\n");
+	printf("Here are the packages for a minimal disk environment:\n");
+	printf("  - kernel - kernel ig\n");
+	printf("  - pint - init system ofc\n");
+	printf("  - pur - shell\n");
+	printf("  - embryo - package manager\n");
+	printf("  - logd - logging service\n");
+	printf("  - dnsd - DNS resolving service\n");
+	printf("  - pcrutils - coreutils\n");
+	printf("  - nib - modal text editor\n\n");
+	printf("These packages are in /dkr/pkg as PKG.embrpkg\n");
+	printf("You can install packages from cd to disk with:\n");
+	printf("  embr install -r /pinstmnt /dkr/pkg/PKG.embrpkg\n\n");
+	printf("enjoy :D\n");
 	
 	return 0;
 }
