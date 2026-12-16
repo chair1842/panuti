@@ -19,8 +19,6 @@ CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
 CPPFLAGS:=$(CPPFLAGS) -Iinclude
 LIBS:=-llogd $(LIBS)
 
-VERSION?=0.2
-PKGVER?=1
 NAME=crond
 SRCS:=$(wildcard src/*.c)
 OBJS:=$(SRCS:.c=.o)
@@ -53,4 +51,4 @@ package: $(BINARY)
 	rm -rf pkgstage $(NAME).embrpkg
 	mkdir -p pkgstage
 	$(MAKE) install DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
-	$(MKEMBRPKG) pkgstage $(NAME) $(VERSION) $(PKGVER) "$(NAME)"
+	$(MKEMBRPKG) embrpkg.json

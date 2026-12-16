@@ -22,4 +22,4 @@ export CPPFLAGS=''
 export SYSROOT="$(pwd)/sysroot"
 export CC="$CC --sysroot=$SYSROOT"
 
-export MKEMBRPKG="$(pwd)/mkembrpkg.sh"
+export MKEMBRPKG="$(pwd)/mkembrpkg.py"

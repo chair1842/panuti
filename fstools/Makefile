@@ -17,9 +17,6 @@ LIBDIR?=$(EXEC_PREFIX)/lib
 
 CFLAGS:=$(CFLAGS) -Wall -Wextra -Wa,--noexecstack
 
-VERSION?=0.4
-PKGVER?=1
-
 BUILDDIR=build
 UTILS:=$(patsubst src/%.c,%,$(wildcard src/*.c))
 BINARIES=$(UTILS:%=$(BUILDDIR)/%)
@@ -43,4 +40,4 @@ package: $(BINARIES)
 	rm -rf pkgstage fstools.embrpkg
 	mkdir -p pkgstage
 	$(MAKE) install DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
-	$(MKEMBRPKG) pkgstage fstools $(VERSION) $(PKGVER) "Panuti filesystem tools"
+	$(MKEMBRPKG) embrpkg.json

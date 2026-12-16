@@ -1,0 +1,10 @@
+{
+	"name": "crond",
+	"version": "0.2",
+	"pkgver": 1,
+	"description": "Panuti cron daemon",
+	"author": "chair1842",
+	"license": "BSD-3-Clause",
+	"homepage": "https://github.com/chair1842/panuti",
+	"stage": "pkgstage"
+}

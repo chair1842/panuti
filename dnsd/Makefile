@@ -26,8 +26,6 @@ CPPFLAGS:=$(CPPFLAGS) -Iinclude -I$(LIBINCDIR)
 
 LIBS:=-llogd $(LIBS)
 
-VERSION?=0.1
-PKGVER?=1
 NAME=dnsd
 BINARY=$(NAME)
 LIB=$(LIBBUILDDIR)/lib$(NAME).a
@@ -83,4 +81,4 @@ package: $(BINARY)
 	rm -rf pkgstage $(NAME).embrpkg
 	mkdir -p pkgstage
 	$(MAKE) install-dnsd DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr
-	$(MKEMBRPKG) pkgstage $(NAME) $(VERSION) $(PKGVER) "Panuti DNS daemon"
+	$(MKEMBRPKG) embrpkg.json

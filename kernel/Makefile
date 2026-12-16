@@ -250,11 +250,8 @@ install-kernel: panuti_kern
 
 -include $(OBJS:.o=.d)
 
-VERSION?=0.5
-PKGVER?=1
-
 package: panuti_kern
-	rm -rf pkgstage panuti-kernel.embrpkg
+	rm -rf pkgstage kernel.embrpkg
 	mkdir -p pkgstage
 	$(MAKE) install-kernel DESTDIR=$(CURDIR)/pkgstage PREFIX=/usr EXEC_PREFIX=/usr BOOTDIR=/boot
-	$(MKEMBRPKG) pkgstage kernel $(VERSION) $(PKGVER) "Panuti kernel"
+	$(MKEMBRPKG) embrpkg.json
