@@ -156,6 +156,72 @@ static bool ensure_dir_exists(const char* path) {
 	return stat(path, &ent) == 0 && ent.type == INODE_DIR;
 }
 
+static bool mkdir_p(const char* path, char (*created_dirs)[EMBR_PKG_LINE_MAX], size_t* ndirs) {
+	char tmp[EMBR_PKG_LINE_MAX];
+	size_t len;
+	size_t i;
+	dirent_entry_t ent;
+
+	if (!path || path[0] == '\0') {
+		return false;
+	}
+
+	len = strlen(path);
+	if (len >= sizeof(tmp)) {
+		return false;
+	}
+
+	strcpy(tmp, path);
+	while (len > 1 && tmp[len - 1] == '/') {
+		tmp[len - 1] = '\0';
+		len--;
+	}
+
+	if (stat(tmp, &ent) == 0) {
+		return ent.type == INODE_DIR;
+	}
+
+	for (i = 1; tmp[i]; i++) {
+		if (tmp[i] == '/') {
+			char c = tmp[i];
+			tmp[i] = '\0';
+			if (stat(tmp, &ent) != 0) {
+				if (mkdir(tmp) != 0) {
+					if (stat(tmp, &ent) != 0 || ent.type != INODE_DIR) {
+						return false;
+					}
+				} else if (created_dirs && ndirs && *ndirs < EMBR_PKG_MAX_LINES) {
+					strcpy(created_dirs[*ndirs], tmp);
+					(*ndirs)++;
+				}
+			} else if (ent.type != INODE_DIR) {
+				return false;
+			}
+			
+			tmp[i] = c;
+		}
+	}
+
+	if (stat(tmp, &ent) == 0) {
+		return ent.type == INODE_DIR;
+	}
+
+	if (mkdir(tmp) != 0) {
+		if (stat(tmp, &ent) != 0 || ent.type != INODE_DIR) {
+			return false;
+		}
+		
+		return true;
+	}
+
+	if (created_dirs && ndirs && *ndirs < EMBR_PKG_MAX_LINES) {
+		strcpy(created_dirs[*ndirs], tmp);
+		(*ndirs)++;
+	}
+
+	return true;
+}
+
 static bool ensure_parent_dirs(const char* path) {
 	char tmp[512];
 	size_t len;
@@ -732,31 +798,14 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			remove_file_if_exists(record_is_new ? script_new_path : script_path);
 			return false;
 		}
-		
-		{
+
+		if (!mkdir_p(target, created_dirs, &created_dir_count)) {
 			dirent_entry_t ent;
-			if (stat(target, &ent) == 0) {
-				if (ent.type != INODE_DIR) {
-					printf("embr: '%s' exists and is not a directory\n", target);
-					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
-					remove_file_if_exists(record_is_new ? script_new_path : script_path);
-					return false;
-				}
-				
-				continue;
-			}
-			
-			if (mkdir(target) != 0) {
-				if (stat(target, &ent) != 0 || ent.type != INODE_DIR) {
-					printf("embr: failed to create directory '%s'\n", target);
-					rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
-					remove_file_if_exists(record_is_new ? script_new_path : script_path);
-					return false;
-				}
-			} else {
-				if (created_dir_count < EMBR_PKG_MAX_LINES) {
-					strcpy(created_dirs[created_dir_count++], target);
-				}
+			if (stat(target, &ent) != 0 || ent.type != INODE_DIR) {
+				printf("embr: failed to create directory '%s'\n", target);
+				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
+				remove_file_if_exists(record_is_new ? script_new_path : script_path);
+				return false;
 			}
 		}
 	}

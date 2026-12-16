@@ -376,13 +376,50 @@ static bool parent_path(const char* path, char* out, size_t outsz) {
 	return true;
 }
 
+static bool path_is_or_within(const char* path, const char* dir) {
+	size_t dlen = strlen(dir);
+
+	if (strcmp(path, dir) == 0) {
+		return true;
+	}
+
+	if (dlen == 1 && dir[0] == '/') {
+		return path[0] == '/';
+	}
+
+	return strncmp(path, dir, dlen) == 0 && path[dlen] == '/';
+}
+
 static bool mkdir_planned_before(const embr_pkg_script_t* script, size_t index, const char* path) {
 	size_t i;
 
 	for (i = 0; i < index; i++) {
-		if (script->cmds[i].kind == EMBR_PKG_CMD_MKDIR && strcmp(script->cmds[i].arg1, path) == 0) {
+		const char* m;
+		size_t mlen;
+		size_t plen;
+
+		if (script->cmds[i].kind != EMBR_PKG_CMD_MKDIR) {
+			continue;
+		}
+
+		m = script->cmds[i].arg1;
+		if (strcmp(m, path) == 0) {
 			return true;
 		}
+
+		mlen = strlen(m);
+		plen = strlen(path);
+		if (plen < mlen) {
+			if (plen == 1 && path[0] == '/') {
+				return true;
+			}
+			
+			if (strncmp(m, path, plen) == 0 && m[plen] == '/') {
+				return true;
+			}
+		}
+
+		(void)path_is_or_within;
 	}
 
 	return false;
