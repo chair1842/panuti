@@ -20,8 +20,17 @@ typedef struct FILE FILE;
 extern "C" {
 #endif
 
+extern FILE* stdin;
+extern FILE* stdout;
 extern FILE* stderr;
+#define stdin stdin
+#define stdout stdout
 #define stderr stderr
+
+FILE* instream(unsigned int n);
+FILE* outstream(unsigned int n);
+#define in0 stdin
+#define out0 stdout
 
 int printf(const char* __restrict, ...);
 int putchar(int);

@@ -137,7 +137,7 @@ stdio/fwrite.o \
 stdio/fseek.o \
 stdio/ftell.o \
 stdio/setbuf.o \
-stdio/stderr.o \
+stdio/streams.o \
 stdio/internal.o \
 stdio/ferror.o \
 stdio/clearerr.o \
