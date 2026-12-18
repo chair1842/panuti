@@ -464,7 +464,7 @@ static bool owner_of_dest(
 			continue;
 		}
 
-		pkg_owns_dest(dbdir, name, dest, root, &owned, &ok)
+		pkg_owns_dest(dbdir, name, dest, root, &owned, &ok);
 		if (!ok) {
 			handle_close(fd);
 			return false;
