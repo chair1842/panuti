@@ -258,23 +258,29 @@ int stdio_read_bytes(FILE* file, void* data_out, size_t len) {
 		return stdio_raw_read(file, data_out, len);
 	}
 
-	if (file->pos == file->len) {
-		int ret = stdio_raw_read(file, file->buf, file->cap);
-
-		if (ret <= 0) {
-			return ret;
-		}
-
-		file->pos = 0;
-		file->len = (size_t)ret;
+	if (file->pos < file->len) {
+		size_t available = file->len - file->pos;
+		size_t take = available < len ? available : len;
+		memcpy(data_out, file->buf + file->pos, take);
+		file->pos += take;
+		return (int)take;
 	}
 
-	size_t available = file->len - file->pos;
-	size_t take = available < len ? available : len;
+	if (len >= file->cap) {
+		return stdio_raw_read(file, data_out, len);
+	}
 
-	memcpy(data_out, file->buf + file->pos, take);
+	int ret = stdio_raw_read(file, file->buf, file->cap);
+	if (ret <= 0) {
+		return ret;
+	}
+
+	file->pos = 0;
+	file->len = (size_t)ret;
+
+	size_t take = file->len < len ? file->len : len;
+	memcpy(data_out, file->buf, take);
 	file->pos += take;
-
 	return (int)take;
 }
 
