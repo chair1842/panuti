@@ -19,7 +19,7 @@ static void usage(void) {
 }
 
 static bool cmd_info(const char* pkgpath) {
-	embr_pkginfo_t info;
+	static embr_pkginfo_t info;
 
 	if (!embr_ustar_info(pkgpath, &info)) {
 		return false;
@@ -60,8 +60,8 @@ static bool cmd_info(const char* pkgpath) {
 }
 
 static bool cmd_verify(const char* pkgpath) {
-	embr_pkginfo_t info;
-	embr_pkg_script_t script;
+	static embr_pkginfo_t info;
+	static embr_pkg_script_t script;
 
 	if (!embr_ustar_info(pkgpath, &info)) {
 		return false;

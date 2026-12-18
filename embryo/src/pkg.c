@@ -72,11 +72,7 @@ static bool split_ws2(const char* s, char* a, size_t asz, char* b, size_t bsz) {
 		i++;
 	}
 
-	if (a[0] == '\0' || b[0] == '\0' || s[i] != '\0') {
-		return false;
-	}
-
-	return true;
+	return !(a[0] == '\0' || b[0] == '\0' || s[i] != '\0');
 }
 
 static bool split_ws1(const char* s, char* a, size_t asz) {
@@ -101,11 +97,7 @@ static bool split_ws1(const char* s, char* a, size_t asz) {
 		i++;
 	}
 
-	if (a[0] == '\0' || s[i] != '\0') {
-		return false;
-	}
-
-	return true;
+	return !(a[0] == '\0' || s[i] != '\0');
 }
 
 static bool is_abs_safe(const char* path) {
@@ -379,6 +371,7 @@ bool embr_pkg_read(const char* pkgpath, embr_pkg_script_t* out) {
 	bool ok;
 
 	if (!embr_ustar_read_file(pkgpath, ".embrpkg.pkg", &pkg_buf, &pkg_size)) {
+		printf("embr: %s: could not read .embrpkg.pkg\n", pkgpath);
 		return false;
 	}
 

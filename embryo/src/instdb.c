@@ -15,6 +15,7 @@ static bool path_join2(char* out, size_t outsz, const char* a, const char* b) {
 	size_t need = alen + 1 + blen + 1;
 
 	if (need > outsz) {
+		printf("embr: path is too long: '%s/%s'\n", a, b);
 		return false;
 	}
 
@@ -69,6 +70,7 @@ bool embr_db_pkginfo_path(const char* dbdir, const char* name, char* out, size_t
 	char file[256];
 
 	if (strlen(name) + strlen(".embrpkg.info") + 1 > sizeof(file)) {
+		printf("embr: package name is too long: '%s'\n", name);
 		return false;
 	}
 
@@ -81,6 +83,7 @@ bool embr_db_pkgscript_path(const char* dbdir, const char* name, char* out, size
 	char file[256];
 
 	if (strlen(name) + strlen(".embrpkg.pkg") + 1 > sizeof(file)) {
+		printf("embr: package name is too long: '%s'\n", name);
 		return false;
 	}
 
@@ -100,6 +103,7 @@ static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) 
 
 	fd = handle_open(path);
 	if (fd < 0) {
+		printf("embr: could not open '%s'\n", path);
 		return false;
 	}
 
@@ -112,6 +116,7 @@ static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) 
 			size_t ncap = cap ? cap * 2 : 512;
 			nb = (char*)realloc(buf, ncap);
 			if (!nb) {
+				printf("embr: out of memory reading '%s'\n", path);
 				free(buf);
 				handle_close(fd);
 				return false;
@@ -123,11 +128,11 @@ static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) 
 
 		n = handle_read(fd, tmp, sizeof(tmp));
 		if (n < 0) {
+			printf("embr: failed to read '%s' (error %d)\n", path, n);
 			free(buf);
 			handle_close(fd);
 			return false;
-		}
-		
+		}		
 		if (n == 0) {
 			break;
 		}
@@ -140,6 +145,7 @@ static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) 
 			
 			nb = (char*)realloc(buf, ncap);
 			if (!nb) {
+				printf("embr: out of memory reading '%s'\n", path);
 				free(buf);
 				handle_close(fd);
 				return false;
@@ -158,6 +164,7 @@ static bool read_whole_file(const char* path, char** out_buf, size_t* out_size) 
 	if (!buf) {
 		buf = (char*)malloc(1);
 		if (!buf) {
+			printf("embr: out of memory reading '%s'\n", path);
 			return false;
 		}
 	}
@@ -236,8 +243,8 @@ bool embr_db_check_state(
 	bool downgrade,
 	embr_install_kind_t* kind_out
 ) {
-	embr_pkginfo_t oldinfo;
-	embr_pkg_script_t oldscript;
+	static embr_pkginfo_t oldinfo;
+	static embr_pkg_script_t oldscript;
 	bool info_found = false;
 	bool script_found = false;
 
@@ -302,6 +309,8 @@ static bool join_root_path_db(const char* root, const char* dest, char* out, siz
 	size_t need;
 
 	if (!root || !dest || dest[0] != '/') {
+		printf("embr: invalid root/destination path (root='%s', dest='%s')\n",
+			root ? root : "(null)", dest ? dest : "(null)");
 		return false;
 	}
 
@@ -312,6 +321,7 @@ static bool join_root_path_db(const char* root, const char* dest, char* out, siz
 	if (rlen == 1 && root[0] == '/') {
 		need = dlen + 1;
 		if (need > outsz) {
+			printf("embr: target path is too long for '%s'\n", dest);
 			return false;
 		}
 		
@@ -321,6 +331,7 @@ static bool join_root_path_db(const char* root, const char* dest, char* out, siz
 
 	need = rlen + dlen + 1;
 	if (need > outsz) {
+		printf("embr: target path is too long for root '%s' + '%s'\n", root, dest);
 		return false;
 	}
 
@@ -329,12 +340,16 @@ static bool join_root_path_db(const char* root, const char* dest, char* out, siz
 	return true;
 }
 
-static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* dest, const char* root) {
-	embr_pkg_script_t script;
+static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* dest, const char* root, bool* owned_out, bool* ok_out) {
+	static embr_pkg_script_t script;
 	bool found = false;
 	size_t i;
 
+	*owned_out = false;
+	*ok_out = true;
+
 	if (!embr_db_read_script(dbdir, pkgname, &script, &found)) {
+		*ok_out = false;
 		return false;
 	}
 
@@ -348,12 +363,16 @@ static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* de
 
 			if (root) {
 				if (!join_root_path_db(root, script.cmds[i].arg2, owned, sizeof(owned))) {
-					continue;
+					printf("embr: failed to compute installed path for '%s' in package '%s'\n", script.cmds[i].arg2, pkgname);
+					*ok_out = false;
+					return false;
 				}
 				if (strcmp(owned, dest) == 0) {
+					*owned_out = true;
 					return true;
 				}
 			} else if (strcmp(script.cmds[i].arg2, dest) == 0) {
+				*owned_out = true;
 				return true;
 			}
 		}
@@ -378,12 +397,15 @@ static bool owner_of_dest(
 
 	fd = handle_open(dbdir);
 	if (fd < 0) {
+		/* No db dir means no owners; treat as non-error. */
 		return true;
 	}
 
 	while ((rc = readdir(fd, &ent)) == 0) {
 		char name[256];
 		size_t len;
+		bool owned = false;
+		bool ok = true;
 
 		if (!has_suffix(ent.name, ".embrpkg.pkg")) {
 			continue;
@@ -391,7 +413,9 @@ static bool owner_of_dest(
 
 		len = strlen(ent.name) - strlen(".embrpkg.pkg");
 		if (len >= sizeof(name)) {
-			continue;
+			printf("embr: installed package record name is too long in '%s'\n", dbdir);
+			handle_close(fd);
+			return false;
 		}
 
 		memcpy(name, ent.name, len);
@@ -401,7 +425,14 @@ static bool owner_of_dest(
 			continue;
 		}
 
-		if (pkg_owns_dest(dbdir, name, dest, root)) {
+		if (pkg_owns_dest(dbdir, name, dest, root, &owned, &ok)) {
+			/* owned */
+		}
+		if (!ok) {
+			handle_close(fd);
+			return false;
+		}
+		if (owned) {
 			size_t n = strlen(name);
 			if (n >= owner_out_sz) {
 				n = owner_out_sz - 1;
@@ -415,6 +446,10 @@ static bool owner_of_dest(
 	}
 
 	handle_close(fd);
+	if (rc < 0) {
+		printf("embr: failed to read package db '%s'\n", dbdir);
+		return false;
+	}
 	return true;
 }
 
@@ -423,6 +458,7 @@ static bool parent_path(const char* path, char* out, size_t outsz) {
 	size_t i;
 
 	if (len == 0 || len >= outsz) {
+		printf("embr: invalid path for parent resolution: '%s'\n", path ? path : "(null)");
 		return false;
 	}
 
@@ -439,6 +475,7 @@ static bool parent_path(const char* path, char* out, size_t outsz) {
 	}
 
 	if (i == 0) {
+		printf("embr: invalid path for parent resolution: '%s'\n", path);
 		return false;
 	}
 
@@ -517,6 +554,8 @@ bool embr_db_check_conflicts(
 			char parent[EMBR_PKG_LINE_MAX];
 
 			if (stat(cmd->arg2, &ent) == 0) {
+				bool self_owned = false;
+				bool ok = true;
 				owner[0] = '\0';
 				if (!owner_of_dest(dbdir, pkgname, cmd->arg2, root, owner, sizeof(owner))) {
 					printf("embr: failed to check ownership for '%s'\n", cmd->arg2);
@@ -524,7 +563,12 @@ bool embr_db_check_conflicts(
 				}
 
 				if (owner[0] == '\0') {
-					if (!pkg_owns_dest(dbdir, pkgname, cmd->arg2, root)) {
+					(void)pkg_owns_dest(dbdir, pkgname, cmd->arg2, root, &self_owned, &ok);
+					if (!ok) {
+						printf("embr: failed to check ownership for '%s'\n", cmd->arg2);
+						return false;
+					}
+					if (!self_owned) {
 						printf("embr: conflict: '%s' already exists and is not owned by '%s'\n", cmd->arg2, pkgname);
 						return false;
 					}

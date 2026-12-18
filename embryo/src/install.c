@@ -148,14 +148,24 @@ static bool ensure_dir_exists(const char* path) {
 	dirent_entry_t ent;
 
 	if (stat(path, &ent) == 0) {
-		return ent.type == INODE_DIR;
+		if (ent.type == INODE_DIR) {
+			return true;
+		}
+
+		printf("embr: '%s' exists but is not a directory\n", path);
+		return false;
 	}
 
 	if (mkdir(path) == 0) {
 		return true;
 	}
 
-	return stat(path, &ent) == 0 && ent.type == INODE_DIR;
+	if (stat(path, &ent) == 0 && ent.type == INODE_DIR) {
+		return true;
+	}
+
+	printf("embr: failed to create directory '%s'\n", path);
+	return false;
 }
 
 static bool mkdir_p(const char* path, char (*created_dirs)[EMBR_PKG_LINE_MAX], size_t* ndirs) {
@@ -165,11 +175,13 @@ static bool mkdir_p(const char* path, char (*created_dirs)[EMBR_PKG_LINE_MAX], s
 	dirent_entry_t ent;
 
 	if (!path || path[0] == '\0') {
+		printf("embr: invalid empty directory path\n");
 		return false;
 	}
 
 	len = strlen(path);
 	if (len >= sizeof(tmp)) {
+		printf("embr: directory path is too long: '%s'\n", path);
 		return false;
 	}
 
@@ -190,6 +202,8 @@ static bool mkdir_p(const char* path, char (*created_dirs)[EMBR_PKG_LINE_MAX], s
 			if (stat(tmp, &ent) != 0) {
 				if (mkdir(tmp) != 0) {
 					if (stat(tmp, &ent) != 0 || ent.type != INODE_DIR) {
+						printf("embr: failed to create directory '%s'\n", tmp);
+						tmp[i] = c;
 						return false;
 					}
 				} else if (created_dirs && ndirs && *ndirs < EMBR_PKG_MAX_LINES) {
@@ -197,6 +211,8 @@ static bool mkdir_p(const char* path, char (*created_dirs)[EMBR_PKG_LINE_MAX], s
 					(*ndirs)++;
 				}
 			} else if (ent.type != INODE_DIR) {
+				printf("embr: '%s' exists but is not a directory\n", tmp);
+				tmp[i] = c;
 				return false;
 			}
 			
@@ -205,11 +221,17 @@ static bool mkdir_p(const char* path, char (*created_dirs)[EMBR_PKG_LINE_MAX], s
 	}
 
 	if (stat(tmp, &ent) == 0) {
-		return ent.type == INODE_DIR;
+		if (ent.type == INODE_DIR) {
+			return true;
+		}
+
+		printf("embr: '%s' exists but is not a directory\n", tmp);
+		return false;
 	}
 
 	if (mkdir(tmp) != 0) {
 		if (stat(tmp, &ent) != 0 || ent.type != INODE_DIR) {
+			printf("embr: failed to create directory '%s'\n", tmp);
 			return false;
 		}
 		
@@ -231,6 +253,7 @@ static bool ensure_parent_dirs(const char* path) {
 
 	len = strlen(path);
 	if (len == 0 || len >= sizeof(tmp)) {
+		printf("embr: invalid or too-long path for parent directory creation: '%s'\n", path ? path : "(null)");
 		return false;
 	}
 
@@ -240,6 +263,7 @@ static bool ensure_parent_dirs(const char* path) {
 			char c = tmp[i];
 			tmp[i] = '\0';
 			if (!ensure_dir_exists(tmp)) {
+				tmp[i] = c;
 				return false;
 			}
 			tmp[i] = c;
@@ -255,7 +279,13 @@ static bool write_all_fd(int fd, const void* data, size_t len) {
 
 	while (off < len) {
 		int n = handle_write(fd, p + off, len - off);
-		if (n <= 0) {
+		if (n < 0) {
+			printf("embr: write failed (error %d)\n", n);
+			return false;
+		}
+
+		if (n == 0) {
+			printf("embr: write failed (unexpected EOF)\n");
 			return false;
 		}
 		
@@ -332,13 +362,19 @@ static bool remove_file_if_exists(const char* path) {
 		return true;
 	}
 
-	return stat(path, &ent) != 0;
+	if (stat(path, &ent) != 0) {
+		return true;
+	}
+
+	printf("embr: failed to remove file '%s'\n", path);
+	return false;
 }
 
 static bool make_backup_path(const char* dest, char* out, size_t outsz) {
 	static const char suffix[] = ".embrbak";
 	size_t dlen = strlen(dest);
 	if (dlen + sizeof(suffix) > outsz) {
+		printf("embr: backup path is too long for '%s'\n", dest);
 		return false;
 	}
 	
@@ -425,6 +461,8 @@ static bool join_root_path(const char* root, const char* dest, char* out, size_t
 	size_t off = 0;
 
 	if (!root || !dest || dest[0] != '/') {
+		printf("embr: invalid root/destination path (root='%s', dest='%s')\n",
+			root ? root : "(null)", dest ? dest : "(null)");
 		return false;
 	}
 
@@ -435,6 +473,7 @@ static bool join_root_path(const char* root, const char* dest, char* out, size_t
 	if (rlen == 1 && root[0] == '/') {
 		need = dlen + 1;
 		if (need > outsz) {
+			printf("embr: target path is too long for '%s'\n", dest);
 			return false;
 		}
 		
@@ -444,6 +483,7 @@ static bool join_root_path(const char* root, const char* dest, char* out, size_t
 
 	need = rlen + dlen + 1;
 	if (need > outsz) {
+		printf("embr: target path is too long for root '%s' + '%s'\n", root, dest);
 		return false;
 	}
 
@@ -460,6 +500,7 @@ static bool root_is_writable(const char* root) {
 	static const char suffix[] = "/.embr-write-test";
 
 	if (strlen(root) + sizeof(suffix) > sizeof(probe)) {
+		printf("embr: root path is too long for write test: '%s'\n", root);
 		return false;
 	}
 
@@ -469,10 +510,16 @@ static bool root_is_writable(const char* root) {
 	panutisysf_mkfile(probe);
 	fd = handle_open(probe);
 	if (fd < 0) {
+		printf("embr: root '%s' is not writable (cannot create '%s')\n", root, probe);
 		return false;
 	}
 
-	(void)panutisysf_resize(fd, &zero);
+	if (panutisysf_resize(fd, &zero) != 0) {
+		handle_close(fd);
+		panutisysf_unlink(probe);
+		printf("embr: root '%s' is not writable (resize failed for '%s')\n", root, probe);
+		return false;
+	}
 	handle_close(fd);
 	panutisysf_unlink(probe);
 	return true;
@@ -546,9 +593,9 @@ static bool has_run_commands(const embr_pkg_script_t* script) {
 
 bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, bool downgrade) {
 	// uhh what the actual fuck
-	embr_pkginfo_t info;
-	embr_pkg_script_t script;
-	embr_pkg_script_t oldscript;
+	static embr_pkginfo_t info;
+	static embr_pkg_script_t script;
+	static embr_pkg_script_t oldscript;
 	bool have_oldscript = false;
 	embr_install_kind_t kind;
 	size_t file_count = 0;
@@ -562,12 +609,12 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	bool record_is_new = false;
 	bool info_written = false;
 	bool use_root = false;
-	char created_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	static char created_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
 	size_t created_file_count = 0;
-	char created_dirs[EMBR_PKG_MAX_LINES][EMBR_PKG_LINE_MAX];
+	static char created_dirs[EMBR_PKG_MAX_LINES][EMBR_PKG_LINE_MAX];
 	size_t created_dir_count = 0;
-	char backup_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
-	char backup_dests[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	static char backup_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	static char backup_dests[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
 	size_t backup_count = 0;
 
 	if (!root || root[0] == '\0') {
@@ -631,7 +678,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	}
 
 	{
-		embr_pkg_script_t rooted;
+		static embr_pkg_script_t rooted;
 		memset(&rooted, 0, sizeof(rooted));
 		rooted.count = script.count;
 		for (i = 0; i < script.count; i++) {
