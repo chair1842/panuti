@@ -6,8 +6,19 @@
 #include <panuti/errno.h>
 #include <string.h>
 
+int block_flush(block_dev_t* dev) {
+	if (!dev || !dev->ops) {
+		return BLOCK_ERR_INVAL;
+	}
+
+	if (!dev->ops->flush) {
+		return BLOCK_OK;
+	}
+
+	return dev->ops->flush(dev->impl);
+}
+
 int block_read_bytes(block_dev_t *dev, uint64_t offset, uint32_t len, void *buf) {
-	// a zero-length read must not underflow `offset + len - 1`
 	if (len == 0) {
 		return BLOCK_OK;
 	}
@@ -43,13 +54,10 @@ int block_read_bytes(block_dev_t *dev, uint64_t offset, uint32_t len, void *buf)
 }
 
 int block_write_bytes(block_dev_t *dev, uint64_t offset, uint32_t len, const void *buf) {
-	// a zero-length write must not underflow `offset + len - 1`
 	if (len == 0) {
 		return BLOCK_OK;
 	}
 
-	// unlike a read, a write must land on the device: it needs somewhere to put
-	// the bytes. a device registered without a write op cannot be written to
 	if (!dev->ops->write) {
 		return BLOCK_ERR_INVAL;
 	}
@@ -69,8 +77,6 @@ int block_write_bytes(block_dev_t *dev, uint64_t offset, uint32_t len, const voi
 	}
 
 	// the stars aren't aligned. you will take glances but never appreach her.
-	// a partial block has to be read back, patched and written whole, or the
-	// bytes either side of the window would be lost
 	size_t scratch_len = (size_t)blkc * blks;
 	void* scratch = kmalloc((uint32_t)scratch_len, blks);
 	if (!scratch) {

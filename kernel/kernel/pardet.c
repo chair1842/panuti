@@ -55,10 +55,16 @@ static uint64_t part_count(void* impl) {
 	return ((pardet_partition_t*)impl)->block_count;
 }
 
+static int part_flush(void* impl) {
+	pardet_partition_t* part = (pardet_partition_t*)impl;
+	return block_flush(part->parent);
+}
+
 static const block_ops_t part_ops = {
 	.read = part_read,
 	.write = part_write,
 	.count = part_count,
+	.flush = part_flush,
 };
 
 static int pardet_register_partition(const char* path, block_dev_t* disk, uint64_t start, uint64_t count) {

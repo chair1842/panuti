@@ -90,6 +90,10 @@ static int ext2_sync(void* fs_impl) {
 		return PANUTIERRNO_PLAINERR;
 	}
 
+	if (block_flush(fs->block_device) != BLOCK_OK) {
+		return PANUTIERRNO_PLAINERR;
+	}
+
 	return PANUTIERRNO_PLAINSUCCESS;
 }
 
@@ -1273,11 +1277,39 @@ static int ext2_read(void* file_impl, void* buf, size_t len, size_t offset) {
 		uint32_t phys = 0;
 
 		if (ext2_map_block(fs, f->block, index, &phys) == 0) {
-			if (ext2_read_part(fs, phys, within, dst, chunk) != BLOCK_OK) {
-				return -1;
+			if (within == 0 && chunk == fs->block_size && (len - done) > fs->block_size) {
+				uint32_t run_blocks = 1;
+				uint32_t prev_phys = phys;
+				size_t remaining = len - done - chunk;
+				uint32_t next_index = index + 1;
+
+				while (remaining >= fs->block_size) {
+					uint32_t next_phys = 0;
+
+					if (ext2_map_block(fs, f->block, next_index, &next_phys) != 0) {
+						break;
+					}
+
+					if (next_phys != prev_phys + 1) {
+						break;
+					}
+
+					run_blocks++;
+					prev_phys = next_phys;
+					next_index++;
+					chunk += fs->block_size;
+					remaining -= fs->block_size;
+				}
+
+				if (ext2_read_part(fs, phys, 0, dst, run_blocks * (size_t)fs->block_size) != BLOCK_OK) {
+					return -1;
+				}
+			} else {
+				if (ext2_read_part(fs, phys, within, dst, chunk) != BLOCK_OK) {
+					return -1;
+				}
 			}
 		} else {
-			// inside the file but unmapped: a hole.
 			memset(dst, 0, chunk);
 		}
 
@@ -1713,7 +1745,6 @@ static int ext2_readdir(void* fs_impl, inode_t* dir, dirent_entry_t* out, size_t
 		return 0;
 	}
 
-	// pin the cursor at the end so repeated calls short-circuit immediately
 	*cursor = dsize;
 
 	return 1;
@@ -1726,8 +1757,6 @@ static void ext2_close(void* file_impl) {
 		return;
 	}
 
-	// closing a file is the point at which its data is expected to be durable,
-	// so push the metadata it left behind (bitmaps, gdt, superblock)
 	ext2_sync(f->fs);
 
 	kfree(f);
@@ -1742,7 +1771,9 @@ static void ext2_finish(void* fs_impl) {
 	if (!fs->read_only) {
 		if (ext2_sync(fs) == PANUTIERRNO_PLAINSUCCESS) {
 			fs->superblock->state = EXT2_STATE_CLEAN;
-			block_write_bytes(fs->block_device, 1024, sizeof(ext2_superblock_t), fs->superblock);
+			if (block_write_bytes(fs->block_device, 1024, sizeof(ext2_superblock_t), fs->superblock) == BLOCK_OK) {
+				block_flush(fs->block_device);
+			}
 		}
 	}
 

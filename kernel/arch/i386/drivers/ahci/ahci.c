@@ -550,7 +550,7 @@ static int ahci_xfer_chunk(ahci_port_t* port, uint64_t lba, void* buf, size_t se
 	size_t bytes = sectors * port->sector_size;
 
 	memset(header, 0, sizeof(*header));
-	memset(table, 0, sizeof(*table));
+	memset(&table->cfis, 0, sizeof(table->cfis));
 
 	int prdtl = ahci_build_prdt(table, buf, bytes);
 	if (prdtl < 0) {
@@ -571,7 +571,7 @@ static int ahci_flush_cache(ahci_port_t* port) {
 	ahci_cmd_table_t* table = (ahci_cmd_table_t*)(port->dma_page + AHCI_CMD_TABLE_OFF);
 
 	memset(header, 0, sizeof(*header));
-	memset(table, 0, sizeof(*table));
+	memset(&table->cfis, 0, sizeof(table->cfis));
 
 	ahci_build_fis(&table->cfis, ATA_CMD_FLUSH_CACHE_EXT, 0, 0);
 
@@ -587,7 +587,7 @@ int ahci_identify(ahci_port_t* port, uint8_t command) {
 	ahci_cmd_table_t* table = (ahci_cmd_table_t*)(port->dma_page + AHCI_CMD_TABLE_OFF);
 
 	memset(header, 0, sizeof(*header));
-	memset(table, 0, sizeof(*table));
+	memset(&table->cfis, 0, sizeof(table->cfis));
 	memset(port->bounce, 0, PAGE_SIZE);
 
 	ahci_build_fis(&table->cfis, command, 0, 0);
@@ -732,12 +732,6 @@ static int ahci_rw(ahci_port_t* port, uint64_t lba, void* buf, size_t count, boo
 		done += chunk;
 	}
 
-	if (rc == BLOCK_OK && write && port->volatile_write_cache && port->has_flush) {
-		if (ahci_flush_cache(port) != 0) {
-			rc = BLOCK_ERR_IO;
-		}
-	}
-
 	ahci_port_release(port);
 	return rc;
 }
@@ -754,10 +748,25 @@ static uint64_t ahci_count(void* impl) {
 	return ((ahci_port_t*)impl)->block_count;
 }
 
+static int ahci_flush(void* impl) {
+	ahci_port_t* port = (ahci_port_t*)impl;
+
+	if (!port->has_flush) {
+		return BLOCK_OK;
+	}
+
+	ahci_port_acquire(port);
+	int rc = ahci_flush_cache(port);
+	ahci_port_release(port);
+
+	return rc == 0 ? BLOCK_OK : BLOCK_ERR_IO;
+}
+
 static const block_ops_t ahci_ops = {
 	.read = ahci_read,
 	.write = ahci_write,
 	.count = ahci_count,
+	.flush = ahci_flush,
 };
 
 static bool ahci_port_attach(volatile uint32_t* hba, unsigned index) {

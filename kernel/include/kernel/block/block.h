@@ -13,6 +13,7 @@ typedef struct {
 	int (*read)(void* impl, uint64_t block, void* buf, size_t count);
 	int (*write)(void* impl, uint64_t block, const void* buf, size_t count);
 	uint64_t (*count)(void* impl);
+	int (*flush)(void* impl);
 } block_ops_t;
 
 typedef enum block_err : int8_t {
@@ -33,5 +34,6 @@ extern const handle_ops_t block_handle_ops;
 block_dev_t* block_register(const char* registry_path, const block_ops_t* ops, void* impl, uint32_t block_size, uint64_t block_count);
 block_dev_t* block_find(const char* registry_path);
 void* block_open_handle(block_dev_t* dev);
+int block_flush(block_dev_t* dev);
 
 #endif

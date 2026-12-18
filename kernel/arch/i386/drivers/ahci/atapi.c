@@ -26,7 +26,8 @@ static int ahci_atapi_packet(ahci_port_t* port, const uint8_t* cdb, size_t cdb_l
 	ahci_cmd_table_t* table = (ahci_cmd_table_t*)(port->dma_page + AHCI_CMD_TABLE_OFF);
 
 	memset(header, 0, sizeof(*header));
-	memset(table, 0, sizeof(*table));
+	memset(&table->cfis, 0, sizeof(table->cfis));
+	memset(table->acmd, 0, sizeof(table->acmd));
 
 	int prdtl = 0;
 	if (bytes > 0) {
