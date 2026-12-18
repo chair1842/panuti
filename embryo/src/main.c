@@ -4,6 +4,7 @@
 #include "pkg.h"
 #include "tar.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "install.h"
 #include "instdb.h"
@@ -19,68 +20,87 @@ static void usage(void) {
 }
 
 static bool cmd_info(const char* pkgpath) {
-	static embr_pkginfo_t info;
+	embr_pkginfo_t* info = (embr_pkginfo_t*)malloc(sizeof(*info));
+	bool ok = false;
 
-	if (!embr_ustar_info(pkgpath, &info)) {
+	if (!info) {
+		printf("embr: out of memory\n");
 		return false;
 	}
 
-	printf("\033[97m%s\033[0m\n", info.name);
-	if (info.description[0] != '\0') {
-		printf("%s\n\n", info.description);
-	} else {
-		printf("\n");
-	}
-	
-	if (info.version[0] != '\0') {
-		printf("version: %s (pkgver %s)\n", info.version, info.pkgver_str);
-	} else {
-		printf("version: %s\n", info.pkgver_str);
-	}
-	
-	if (info.author[0] != '\0') {
-		printf("author: %s\n", info.author);
-	}
-	
-	if (info.license[0] != '\0') {
-		printf("license: %s\n", info.license);
-	}
-	
-	if (info.homepage[0] != '\0') {
-		printf("website: %s\n\n", info.homepage);
-	} else {
-		printf("\n");
-	}
-	
-	if (info.requires[0] != '\0') {
-		printf("depends on: %s\n", info.requires);
+	if (!embr_ustar_info(pkgpath, info)) {
+		goto out;
 	}
 
-	return true;
+	printf("\033[97m%s\033[0m\n", info->name);
+	if (info->description[0] != '\0') {
+		printf("%s\n\n", info->description);
+	} else {
+		printf("\n");
+	}
+	
+	if (info->version[0] != '\0') {
+		printf("version: %s (pkgver %s)\n", info->version, info->pkgver_str);
+	} else {
+		printf("version: %s\n", info->pkgver_str);
+	}
+	
+	if (info->author[0] != '\0') {
+		printf("author: %s\n", info->author);
+	}
+	
+	if (info->license[0] != '\0') {
+		printf("license: %s\n", info->license);
+	}
+	
+	if (info->homepage[0] != '\0') {
+		printf("website: %s\n\n", info->homepage);
+	}
+	
+	if (info->requires[0] != '\0') {
+		printf("\ndepends on: %s\n", info->requires);
+	}
+
+	ok = true;
+
+out:
+	free(info);
+	return ok;
 }
 
 static bool cmd_verify(const char* pkgpath) {
-	static embr_pkginfo_t info;
-	static embr_pkg_script_t script;
+	embr_pkginfo_t* info = (embr_pkginfo_t*)malloc(sizeof(*info));
+	embr_pkg_script_t* script = (embr_pkg_script_t*)malloc(sizeof(*script));
+	bool ok = false;
 
-	if (!embr_ustar_info(pkgpath, &info)) {
-		return false;
+	if (!info || !script) {
+		printf("embr: out of memory\n");
+		goto out;
 	}
 
-	if (!embr_pkg_read(pkgpath, &script)) {
-		return false;
+	if (!embr_ustar_info(pkgpath, info)) {
+		goto out;
 	}
 
-	if (!embr_pkg_check_archive(pkgpath, &script)) {
-		return false;
+	if (!embr_pkg_read(pkgpath, script)) {
+		goto out;
 	}
 
-	if (info.version[0] != '\0') {
-		printf("ok: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+	if (!embr_pkg_check_archive(pkgpath, script)) {
+		goto out;
+	}
+
+	if (info->version[0] != '\0') {
+		printf("ok: %s %s (pkgver %s)\n", info->name, info->version, info->pkgver_str);
 	} else {
-		printf("ok: %s %s\n", info.name, info.pkgver_str);
+		printf("ok: %s %s\n", info->name, info->pkgver_str);
 	}
-	return true;
+	ok = true;
+
+out:
+	free(info);
+	free(script);
+	return ok;
 }
 
 static bool cmd_install(const char* pkgpath, const char* root, bool reinstall, bool downgrade) {

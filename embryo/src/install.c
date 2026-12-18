@@ -593,9 +593,10 @@ static bool has_run_commands(const embr_pkg_script_t* script) {
 
 bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, bool downgrade) {
 	// uhh what the actual fuck
-	static embr_pkginfo_t info;
-	static embr_pkg_script_t script;
-	static embr_pkg_script_t oldscript;
+	embr_pkginfo_t* info = (embr_pkginfo_t*)malloc(sizeof(*info));
+	embr_pkg_script_t* script = (embr_pkg_script_t*)malloc(sizeof(*script));
+	embr_pkg_script_t* oldscript = (embr_pkg_script_t*)malloc(sizeof(*oldscript));
+	embr_pkg_script_t* rooted = (embr_pkg_script_t*)malloc(sizeof(*rooted));
 	bool have_oldscript = false;
 	embr_install_kind_t kind;
 	size_t file_count = 0;
@@ -609,20 +610,51 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	bool record_is_new = false;
 	bool info_written = false;
 	bool use_root = false;
-	static char created_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	
+	char (*created_files)[EMBR_PKG_LINE_MAX] = (char (*)[EMBR_PKG_LINE_MAX])malloc(
+		sizeof(*created_files) * EMBR_PKG_MAX_FILES
+	);
+	
 	size_t created_file_count = 0;
-	static char created_dirs[EMBR_PKG_MAX_LINES][EMBR_PKG_LINE_MAX];
+	
+	char (*created_dirs)[EMBR_PKG_LINE_MAX] = (char (*)[EMBR_PKG_LINE_MAX])malloc(
+		sizeof(*created_dirs) * EMBR_PKG_MAX_LINES
+	);
+	
 	size_t created_dir_count = 0;
-	static char backup_files[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
-	static char backup_dests[EMBR_PKG_MAX_FILES][EMBR_PKG_LINE_MAX];
+	
+	char (*backup_files)[EMBR_PKG_LINE_MAX] = (char (*)[EMBR_PKG_LINE_MAX])malloc(
+		sizeof(*backup_files) * EMBR_PKG_MAX_FILES
+	);
+	
+	char (*backup_dests)[EMBR_PKG_LINE_MAX] = (char (*)[EMBR_PKG_LINE_MAX])malloc(
+		sizeof(*backup_dests) * EMBR_PKG_MAX_FILES
+	);
+	
 	size_t backup_count = 0;
+	
+	bool ok = false;
+
+	if (
+		!info ||
+		!script ||
+		!oldscript ||
+		!rooted ||
+		!created_files ||
+		!created_dirs ||
+		!backup_files ||
+		!backup_dests
+	) {
+		printf("embr: out of memory\n");
+		goto cleanup;
+	}
 
 	if (!root || root[0] == '\0') {
 		root = EMBR_DEFAULT_ROOT;
 	}
 	if (root[0] != '/') {
 		printf("embr: root must be an absolute path: '%s'\n", root);
-		return false;
+		goto cleanup;
 	}
 
 	{
@@ -630,93 +662,105 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		while (*p) {
 			if (p[0] == '/' && p[1] == '.' && p[2] == '.' && (p[3] == '/' || p[3] == '\0')) {
 				printf("embr: unsafe root path: '%s'\n", root);
-				return false;
+				goto cleanup;
 			}
+			
 			p++;
 		}
 	}
 	
 	use_root = (strcmp(root, EMBR_DEFAULT_ROOT) != 0);
 
-	if (!embr_ustar_info(pkgpath, &info)) {
-		return false;
+	if (!embr_ustar_info(pkgpath, info)) {
+		goto cleanup;
 	}
 
-	if (!embr_pkg_read(pkgpath, &script)) {
-		return false;
+	if (!embr_pkg_read(pkgpath, script)) {
+		goto cleanup;
 	}
 
-	if (!embr_pkg_check_archive(pkgpath, &script)) {
-		return false;
+	if (!embr_pkg_check_archive(pkgpath, script)) {
+		goto cleanup;
 	}
 
 	if (!embr_db_dir_for_root(root, dbdir, sizeof(dbdir))) {
 		printf("embr: root path is too long\n");
-		return false;
+		goto cleanup;
 	}
 
-	if (!embr_db_check_state(dbdir, info.name, info.pkgver, reinstall, downgrade, &kind)) {
-		return false;
+	if (!embr_db_check_state(dbdir, info->name, info->pkgver, reinstall, downgrade, &kind)) {
+		goto cleanup;
 	}
 
 	{
 		dirent_entry_t rent;
 		if (stat(root, &rent) != 0) {
 			printf("embr: root '%s' does not exist\n", root);
-			return false;
+			goto cleanup;
 		}
 		
 		if (rent.type != INODE_DIR) {
 			printf("embr: root '%s' is not a directory\n", root);
-			return false;
+			goto cleanup;
 		}
 		
 		if (!root_is_writable(root)) {
 			printf("embr: root '%s' is not writable\n", root);
-			return false;
+			goto cleanup;
 		}
 	}
 
 	{
-		static embr_pkg_script_t rooted;
-		memset(&rooted, 0, sizeof(rooted));
-		rooted.count = script.count;
-		for (i = 0; i < script.count; i++) {
-			rooted.cmds[i] = script.cmds[i];
-			if (script.cmds[i].kind == EMBR_PKG_CMD_MKDIR) {
-				if (!join_root_path(root, script.cmds[i].arg1, rooted.cmds[i].arg1, sizeof(rooted.cmds[i].arg1))) {
-					printf("embr: target path is too long for '%s'\n", script.cmds[i].arg1);
-					return false;
+		memset(rooted, 0, sizeof(*rooted));
+		rooted->count = script->count;
+		for (i = 0; i < script->count; i++) {
+			rooted->cmds[i] = script->cmds[i];
+			if (script->cmds[i].kind == EMBR_PKG_CMD_MKDIR) {
+				if (
+					!join_root_path(
+						root,
+						script->cmds[i].arg1,
+						rooted->cmds[i].arg1,
+						sizeof(rooted->cmds[i].arg1))
+				) {
+					printf("embr: target path is too long for '%s'\n", script->cmds[i].arg1);
+					goto cleanup;
 				}
-			} else if (script.cmds[i].kind == EMBR_PKG_CMD_FILE) {
-				if (!join_root_path(root, script.cmds[i].arg2, rooted.cmds[i].arg2, sizeof(rooted.cmds[i].arg2))) {
-					printf("embr: target path is too long for '%s'\n", script.cmds[i].arg2);
-					return false;
+			} else if (script->cmds[i].kind == EMBR_PKG_CMD_FILE) {
+				if (
+					!join_root_path(
+						root,
+						script->cmds[i].arg2,
+						rooted->cmds[i].arg2,
+						sizeof(rooted->cmds[i].arg2))
+				) {
+					printf("embr: target path is too long for '%s'\n", script->cmds[i].arg2);
+					goto cleanup;
 				}
 			}
 		}
 		
-		if (!embr_db_check_conflicts(dbdir, info.name, &rooted, root)) {
-			return false;
+		if (!embr_db_check_conflicts(dbdir, info->name, rooted, root)) {
+			goto cleanup;
 		}
 	}
 
-	if (!embr_db_check_deps(dbdir, info.requires)) {
-		return false;
+	if (!embr_db_check_deps(dbdir, info->requires)) {
+		goto cleanup;
 	}
 
-	for (i = 0; i < script.count; i++) {
-		if (script.cmds[i].kind == EMBR_PKG_CMD_FILE) {
+	for (i = 0; i < script->count; i++) {
+		if (script->cmds[i].kind == EMBR_PKG_CMD_FILE) {
 			file_count++;
-		} else if (script.cmds[i].kind == EMBR_PKG_CMD_MKDIR) {
+		} else if (script->cmds[i].kind == EMBR_PKG_CMD_MKDIR) {
 			dir_count++;
 		}
 	}
 
-	if (info.version[0] != '\0') {
-		printf("\033[97m%s %s (pkgver %s)\033[0m\n", info.name, info.version, info.pkgver_str);
+	if (info->version[0] != '\0') {
+		printf("\033[97m%s %s (pkgver %s)\033[0m\n", info->name, info->version, info->pkgver_str);
 	} else {
-		printf("\033[97m%s %s\033[0m\n", info.name, info.pkgver_str);
+		printf("\033[97m%s %s\033[0m\n", info->name, info->pkgver_str);
 	}
 	
 	printf("action: %s\n", install_kind_name(kind));
@@ -724,26 +768,26 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	printf("files: %zu, directories: %zu\n", file_count, dir_count);
 
 	if (use_root) {
-		if (has_run_commands(&script)) {
-			print_run_commands(&script);
+		if (has_run_commands(script)) {
+			print_run_commands(script);
 		}
 	} else {
-		if (!confirm_run_commands(&script)) {
-			return false;
+		if (!confirm_run_commands(script)) {
+			goto cleanup;
 		}
 	}
 
 	if (
-		!embr_db_pkginfo_path(dbdir, info.name, info_path, sizeof(info_path)) ||
-	    !embr_db_pkgscript_path(dbdir, info.name, script_path, sizeof(script_path))
+		!embr_db_pkginfo_path(dbdir, info->name, info_path, sizeof(info_path)) ||
+	    !embr_db_pkgscript_path(dbdir, info->name, script_path, sizeof(script_path))
 	) {
-		printf("embr: package name is too long: '%s'\n", info.name);
-		return false;
+		printf("embr: package name is too long: '%s'\n", info->name);
+		goto cleanup;
 	}
 
 	if (strlen(script_path) + 4 >= sizeof(script_new_path)) {
-		printf("embr: package name is too long: '%s'\n", info.name);
-		return false;
+		printf("embr: package name is too long: '%s'\n", info->name);
+		goto cleanup;
 	}
 	
 	strcpy(script_new_path, script_path);
@@ -751,7 +795,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 
 	if (kind != EMBR_INSTALL_FRESH) {
 		bool found = false;
-		if (embr_db_read_script(dbdir, info.name, &oldscript, &found) && found) {
+		if (embr_db_read_script(dbdir, info->name, oldscript, &found) && found) {
 			have_oldscript = true;
 		}
 	}
@@ -779,7 +823,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				size_t plen = strlen(p);
 				if (plen + 5 >= sizeof(d1) || plen + 10 >= sizeof(d2) || plen + 15 >= sizeof(d3)) {
 					printf("embr: root path is too long\n");
-					return false;
+					goto cleanup;
 				}
 				
 				strcpy(d1, p); strcat(d1, "/pda");
@@ -788,7 +832,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			}
 			if (!ensure_dir_exists(d1) || !ensure_dir_exists(d2) || !ensure_dir_exists(d3)) {
 				printf("embr: failed to create package db directory '%s'\n", dbdir);
-				return false;
+				goto cleanup;
 			}
 		}
 	}
@@ -800,13 +844,13 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 
 		if (!embr_ustar_read_file(pkgpath, ".embrpkg.pkg", &pkg_data, &pkg_size)) {
 			printf("embr: failed to read .embrpkg.pkg from package\n");
-			return false;
+			goto cleanup;
 		}
 
 		if (!ensure_parent_dirs(rec_path)) {
 			free(pkg_data);
 			printf("embr: failed to prepare db path '%s'\n", rec_path);
-			return false;
+			goto cleanup;
 		}
 
 		{
@@ -816,7 +860,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			if (fd < 0) {
 				free(pkg_data);
 				printf("embr: failed to write package record '%s'\n", rec_path);
-				return false;
+				goto cleanup;
 			}
 			
 			{
@@ -828,7 +872,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				handle_close(fd);
 				free(pkg_data);
 				printf("embr: failed to write package record '%s'\n", rec_path);
-				return false;
+				goto cleanup;
 			}
 			
 			handle_close(fd);
@@ -840,8 +884,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	}
 
 	if (!use_root) {
-		for (i = 0; i < script.count; i++) {
-			const embr_pkg_cmd_t* cmd = &script.cmds[i];
+		for (i = 0; i < script->count; i++) {
+			const embr_pkg_cmd_t* cmd = &script->cmds[i];
 			if (cmd->kind == EMBR_PKG_CMD_FILE || cmd->kind == EMBR_PKG_CMD_MKDIR) {
 				break;
 			}
@@ -850,7 +894,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				int ec = -1;
 				if (!run_pur_c(cmd->arg1, &ec)) {
 					remove_file_if_exists(record_is_new ? script_new_path : script_path);
-					return false;
+					goto cleanup;
 				}
 				
 				if (ec != 0) {
@@ -858,7 +902,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 					print_escaped(cmd->arg1);
 					printf("\n");
 					remove_file_if_exists(record_is_new ? script_new_path : script_path);
-					return false;
+					goto cleanup;
 				}
 			}
 		}
@@ -875,7 +919,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			printf("embr: target path is too long for '%s'\n", cmd->arg1);
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 			remove_file_if_exists(record_is_new ? script_new_path : script_path);
-			return false;
+			goto cleanup;
 		}
 
 		if (!mkdir_p(target, created_dirs, &created_dir_count)) {
@@ -884,7 +928,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				printf("embr: failed to create directory '%s'\n", target);
 				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 				remove_file_if_exists(record_is_new ? script_new_path : script_path);
-				return false;
+				goto cleanup;
 			}
 		}
 	}
@@ -906,7 +950,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 			rollback_backups(backup_files, backup_dests, backup_count);
 			remove_file_if_exists(record_is_new ? script_new_path : script_path);
-			return false;
+			goto cleanup;
 		}
 
 		existed = (stat(target, &ent) == 0);
@@ -916,7 +960,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 				rollback_backups(backup_files, backup_dests, backup_count);
 				remove_file_if_exists(record_is_new ? script_new_path : script_path);
-				return false;
+				goto cleanup;
 			}
 			
 			remove_file_if_exists(backup);
@@ -925,7 +969,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 				rollback_backups(backup_files, backup_dests, backup_count);
 				remove_file_if_exists(record_is_new ? script_new_path : script_path);
-				return false;
+				goto cleanup;
 			}
 			
 			backed_up = true;
@@ -939,7 +983,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 			rollback_backups(backup_files, backup_dests, backup_count);
 			remove_file_if_exists(record_is_new ? script_new_path : script_path);
-			return false;
+			goto cleanup;
 		}
 
 		if (backed_up) {
@@ -954,7 +998,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 				rollback_backups(backup_files, backup_dests, backup_count);
 				remove_file_if_exists(record_is_new ? script_new_path : script_path);
 				printf("embr: too many files to track backups\n");
-				return false;
+				goto cleanup;
 			}
 		} else if (created_file_count < EMBR_PKG_MAX_FILES) {
 			strcpy(created_files[created_file_count++], target);
@@ -963,8 +1007,8 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 
 	if (!use_root) {
 		bool saw_file = false;
-		for (i = 0; i < script.count; i++) {
-			const embr_pkg_cmd_t* cmd = &script.cmds[i];
+		for (i = 0; i < script->count; i++) {
+			const embr_pkg_cmd_t* cmd = &script->cmds[i];
 			if (cmd->kind == EMBR_PKG_CMD_FILE) {
 				saw_file = true;
 				continue;
@@ -991,7 +1035,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 					}
 					
 					panutisysf_unlink(info_path);
-					return false;
+					goto cleanup;
 				}
 			}
 		}
@@ -999,14 +1043,14 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 
 	if (kind != EMBR_INSTALL_FRESH) {
 		if (have_oldscript) {
-			for (i = 0; i < oldscript.count; i++) {
-				const embr_pkg_cmd_t* ocmd = &oldscript.cmds[i];
+			for (i = 0; i < oldscript->count; i++) {
+				const embr_pkg_cmd_t* ocmd = &oldscript->cmds[i];
 				char target[EMBR_PKG_LINE_MAX];
 				if (ocmd->kind != EMBR_PKG_CMD_FILE) {
 					continue;
 				}
 				
-				if (!script_has_files(&script, ocmd->arg2)) {
+				if (!script_has_files(script, ocmd->arg2)) {
 					if (!join_root_path(root, ocmd->arg2, target, sizeof(target))) {
 						printf("embr: failed to compute old file path for '%s'\n", ocmd->arg2);
 						continue;
@@ -1020,9 +1064,9 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 		panutisysf_unlink(script_path);
 		if (panutisysf_rename(script_new_path, script_path) != 0) {
 			printf("embr: failed to activate new package record '%s'\n", script_path);
-			printf("embr: package '%s' may be incomplete\n", info.name);
+			printf("embr: package '%s' may be incomplete\n", info->name);
 			panutisysf_unlink(info_path);
-			return false;
+			goto cleanup;
 		}
 	}
 
@@ -1033,10 +1077,10 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 
 		if (!embr_ustar_read_file(pkgpath, ".embrpkg.info", &info_data, &info_size)) {
 			printf("embr: failed to read .embrpkg.info from package\n");
-			printf("embr: package '%s' may be incomplete\n", info.name);
+			printf("embr: package '%s' may be incomplete\n", info->name);
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 			rollback_backups(backup_files, backup_dests, backup_count);
-			return false;
+			goto cleanup;
 		}
 
 		panutisysf_mkfile(info_path);
@@ -1046,7 +1090,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			printf("embr: failed to write package info '%s'\n", info_path);
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 			rollback_backups(backup_files, backup_dests, backup_count);
-			return false;
+			goto cleanup;
 		}
 		
 		{
@@ -1060,7 +1104,7 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 			printf("embr: failed to write package info '%s'\n", info_path);
 			rollback_created(created_files, created_file_count, created_dirs, created_dir_count);
 			rollback_backups(backup_files, backup_dests, backup_count);
-			return false;
+			goto cleanup;
 		}
 		
 		handle_close(fd);
@@ -1073,10 +1117,21 @@ bool embr_cmd_install(const char* pkgpath, const char* root, bool reinstall, boo
 	(void)record_written;
 	(void)info_written;
 
-	if (info.version[0] != '\0') {
-		printf("installed: %s %s (pkgver %s)\n", info.name, info.version, info.pkgver_str);
+	if (info->version[0] != '\0') {
+		printf("installed: %s %s (pkgver %s)\n", info->name, info->version, info->pkgver_str);
 	} else {
-		printf("installed: %s %s\n", info.name, info.pkgver_str);
+		printf("installed: %s %s\n", info->name, info->pkgver_str);
 	}
-	return true;
+	ok = true;
+
+cleanup:
+	free(info);
+	free(script);
+	free(oldscript);
+	free(rooted);
+	free(created_files);
+	free(created_dirs);
+	free(backup_files);
+	free(backup_dests);
+	return ok;
 }

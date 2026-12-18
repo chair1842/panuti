@@ -382,7 +382,8 @@ bool embr_pkg_read(const char* pkgpath, embr_pkg_script_t* out) {
 
 typedef struct pkg_check_ctx {
 	const embr_pkg_script_t* script;
-	bool seen[EMBR_PKG_MAX_LINES];
+	bool* seen;
+	size_t seen_count;
 } pkg_check_ctx_t;
 
 static bool pkg_walk_cb(const embr_tar_entry_t* entry, void* ctx, const char* pkgpath) {
@@ -417,21 +418,31 @@ static bool pkg_walk_cb(const embr_tar_entry_t* entry, void* ctx, const char* pk
 
 bool embr_pkg_check_archive(const char* pkgpath, const embr_pkg_script_t* script) {
 	pkg_check_ctx_t ctx;
+	bool ok = true;
 	size_t i;
 
 	memset(&ctx, 0, sizeof(ctx));
 	ctx.script = script;
+	ctx.seen_count = script ? script->count : 0;
+	ctx.seen = (bool*)calloc(ctx.seen_count ? ctx.seen_count : 1, sizeof(bool));
+	if (!ctx.seen) {
+		printf("embr: out of memory\n");
+		return false;
+	}
 
 	if (!embr_ustar_walk(pkgpath, pkg_walk_cb, &ctx)) {
+		free(ctx.seen);
 		return false;
 	}
 
 	for (i = 0; i < script->count; i++) {
 		if (script->cmds[i].kind == EMBR_PKG_CMD_FILE && !ctx.seen[i]) {
 			printf("embr: %s: .embrpkg.pkg references missing archive file '%s'\n", pkgpath, script->cmds[i].arg1);
-			return false;
+			ok = false;
+			break;
 		}
 	}
 
-	return true;
+	free(ctx.seen);
+	return ok;
 }

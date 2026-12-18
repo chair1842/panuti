@@ -243,18 +243,24 @@ bool embr_db_check_state(
 	bool downgrade,
 	embr_install_kind_t* kind_out
 ) {
-	static embr_pkginfo_t oldinfo;
-	static embr_pkg_script_t oldscript;
+	embr_pkginfo_t* oldinfo = (embr_pkginfo_t*)malloc(sizeof(*oldinfo));
+	embr_pkg_script_t* oldscript = (embr_pkg_script_t*)malloc(sizeof(*oldscript));
 	bool info_found = false;
 	bool script_found = false;
+	bool ok = false;
+
+	if (!oldinfo || !oldscript) {
+		printf("embr: out of memory\n");
+		goto out;
+	}
 
 	*kind_out = EMBR_INSTALL_FRESH;
 
-	if (!embr_db_read_info(dbdir, pkgname, &oldinfo, &info_found)) {
+	if (!embr_db_read_info(dbdir, pkgname, oldinfo, &info_found)) {
 		return false;
 	}
 
-	if (!embr_db_read_script(dbdir, pkgname, &oldscript, &script_found)) {
+	if (!embr_db_read_script(dbdir, pkgname, oldscript, &script_found)) {
 		return false;
 	}
 
@@ -265,42 +271,50 @@ bool embr_db_check_state(
 		);
 		
 		printf("embr: clean up the half-install before installing\n");
-		return false;
+		goto out;
 	}
 
 	if (!info_found) {
 		*kind_out = EMBR_INSTALL_FRESH;
-		return true;
+		ok = true;
+		goto out;
 	}
 
-	if (new_pkgver < oldinfo.pkgver) {
+	if (new_pkgver < oldinfo->pkgver) {
 		if (!downgrade) {
 			printf(
 				"embr: package '%s' is already installed (pkgver %s), refusing downgrade to pkgver %ld\n",
-				pkgname, oldinfo.pkgver_str,
+				pkgname, oldinfo->pkgver_str,
 				new_pkgver
 			);
 			
 			printf("embr: use --downgrade to confirm\n");
-			return false;
+			goto out;
 		}
 		*kind_out = EMBR_INSTALL_DOWNGRADE;
-		return true;
+		ok = true;
+		goto out;
 	}
 
-	if (new_pkgver == oldinfo.pkgver) {
+	if (new_pkgver == oldinfo->pkgver) {
 		if (!reinstall) {
-			printf("embr: package '%s' is already installed at pkgver %s\n", pkgname, oldinfo.pkgver_str);
+			printf("embr: package '%s' is already installed at pkgver %s\n", pkgname, oldinfo->pkgver_str);
 			printf("embr: use --reinstall to reinstall\n");
-			return false;
+			goto out;
 		}
 		
 		*kind_out = EMBR_INSTALL_REINSTALL;
-		return true;
+		ok = true;
+		goto out;
 	}
 
 	*kind_out = EMBR_INSTALL_UPGRADE;
-	return true;
+	ok = true;
+
+out:
+	free(oldinfo);
+	free(oldscript);
+	return ok;
 }
 
 static bool join_root_path_db(const char* root, const char* dest, char* out, size_t outsz) {
@@ -309,8 +323,12 @@ static bool join_root_path_db(const char* root, const char* dest, char* out, siz
 	size_t need;
 
 	if (!root || !dest || dest[0] != '/') {
-		printf("embr: invalid root/destination path (root='%s', dest='%s')\n",
-			root ? root : "(null)", dest ? dest : "(null)");
+		printf(
+			"embr: invalid root/destination path (root='%s', dest='%s')\n",
+			root ? root : "(null)",
+			dest ? dest : "(null)"
+		);
+		
 		return false;
 	}
 
@@ -340,45 +358,67 @@ static bool join_root_path_db(const char* root, const char* dest, char* out, siz
 	return true;
 }
 
-static bool pkg_owns_dest(const char* dbdir, const char* pkgname, const char* dest, const char* root, bool* owned_out, bool* ok_out) {
-	static embr_pkg_script_t script;
+static bool pkg_owns_dest(
+	const char* dbdir,
+	const char* pkgname,
+	const char* dest,
+	const char* root,
+	bool* owned_out,
+	bool* ok_out
+) {
+	embr_pkg_script_t* script = (embr_pkg_script_t*)malloc(sizeof(*script));
 	bool found = false;
+	bool result = false;
 	size_t i;
 
 	*owned_out = false;
 	*ok_out = true;
 
-	if (!embr_db_read_script(dbdir, pkgname, &script, &found)) {
+	if (!script) {
+		printf("embr: out of memory\n");
 		*ok_out = false;
 		return false;
 	}
 
-	if (!found) {
-		return false;
+	if (!embr_db_read_script(dbdir, pkgname, script, &found)) {
+		*ok_out = false;
+		goto out;
 	}
 
-	for (i = 0; i < script.count; i++) {
-		if (script.cmds[i].kind == EMBR_PKG_CMD_FILE) {
+	if (!found) {
+		goto out;
+	}
+
+	for (i = 0; i < script->count; i++) {
+		if (script->cmds[i].kind == EMBR_PKG_CMD_FILE) {
 			char owned[EMBR_PKG_LINE_MAX];
 
 			if (root) {
-				if (!join_root_path_db(root, script.cmds[i].arg2, owned, sizeof(owned))) {
-					printf("embr: failed to compute installed path for '%s' in package '%s'\n", script.cmds[i].arg2, pkgname);
+				if (!join_root_path_db(root, script->cmds[i].arg2, owned, sizeof(owned))) {
+					printf(
+						"embr: failed to compute installed path for '%s' in package '%s'\n",
+						script->cmds[i].arg2, pkgname
+					);
+					
 					*ok_out = false;
-					return false;
+					goto out;
 				}
 				if (strcmp(owned, dest) == 0) {
 					*owned_out = true;
-					return true;
+					result = true;
+					goto out;
 				}
-			} else if (strcmp(script.cmds[i].arg2, dest) == 0) {
+			} else if (strcmp(script->cmds[i].arg2, dest) == 0) {
 				*owned_out = true;
-				return true;
+				result = true;
+				goto out;
 			}
 		}
 	}
 
-	return false;
+out:
+	free(script);
+	return result;
 }
 
 static bool owner_of_dest(
@@ -397,7 +437,6 @@ static bool owner_of_dest(
 
 	fd = handle_open(dbdir);
 	if (fd < 0) {
-		/* No db dir means no owners; treat as non-error. */
 		return true;
 	}
 
@@ -425,13 +464,12 @@ static bool owner_of_dest(
 			continue;
 		}
 
-		if (pkg_owns_dest(dbdir, name, dest, root, &owned, &ok)) {
-			/* owned */
-		}
+		pkg_owns_dest(dbdir, name, dest, root, &owned, &ok)
 		if (!ok) {
 			handle_close(fd);
 			return false;
 		}
+		
 		if (owned) {
 			size_t n = strlen(name);
 			if (n >= owner_out_sz) {
@@ -450,6 +488,7 @@ static bool owner_of_dest(
 		printf("embr: failed to read package db '%s'\n", dbdir);
 		return false;
 	}
+	
 	return true;
 }
 
