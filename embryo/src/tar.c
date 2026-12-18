@@ -942,6 +942,7 @@ bool embr_ustar_index_files(const char* pkgpath, embr_tar_file_ref_t* refs, size
 	FILE* f = fopen(pkgpath, "rb");
 	tar_header_t h;
 	int saw_zero = 0;
+	unsigned long long pos = 0;
 	size_t i;
 
 	if (!f) {
@@ -965,7 +966,7 @@ bool embr_ustar_index_files(const char* pkgpath, embr_tar_file_ref_t* refs, size
 		unsigned long long data_blocks;
 		unsigned long long skip;
 		const char* norm;
-		long data_pos;
+		unsigned long long data_pos;
 
 		if (fread(block, 1, sizeof(block), f) != sizeof(block)) {
 			if (ferror(f)) {
@@ -983,6 +984,7 @@ bool embr_ustar_index_files(const char* pkgpath, embr_tar_file_ref_t* refs, size
 			return false;
 		}
 		
+		pos += sizeof(block);
 		if (is_zero_block(block)) {
 			if (saw_zero) {
 				break;
@@ -1057,12 +1059,7 @@ bool embr_ustar_index_files(const char* pkgpath, embr_tar_file_ref_t* refs, size
 		data_blocks = (size + 511ULL) / 512ULL;
 		skip = data_blocks * 512ULL;
 		norm = embr_tar_normalize_name(name);
-		data_pos = ftell(f);
-		if (data_pos < 0) {
-			printf("embr: %s: ftell failed while indexing archive\n", pkgpath);
-			fclose(f);
-			return false;
-		}
+		data_pos = pos;
 
 		if (typeflag == '0') {
 			bool matched = false;
@@ -1075,14 +1072,21 @@ bool embr_ustar_index_files(const char* pkgpath, embr_tar_file_ref_t* refs, size
 					}
 					
 					refs[i].found = true;
-					refs[i].data_offset = (unsigned long long)data_pos;
+					refs[i].data_offset = data_pos;
 					refs[i].size = size;
 					matched = true;
 				}
 			}
 		}
 
-		if (skip > 0 && !skip_bytes(f, skip, pkgpath)) { fclose(f); return false; }
+		if (skip > 0) {
+			if (!skip_bytes(f, skip, pkgpath)) {
+				fclose(f);
+				return false;
+			}
+			
+			pos += skip;
+		}
 	}
 
 	fclose(f);
