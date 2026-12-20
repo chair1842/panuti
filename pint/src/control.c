@@ -195,19 +195,12 @@ static void on_restart(int fd, void* arg) {
 }
 
 static void on_reload(int fd, void* arg) {
+	(void)fd;
 	(void)arg;
-	char chunk[32];
-	int r = handle_read(fd, chunk, sizeof(chunk));
-	if (r <= 0) {
-		return;
-	}
-	
 	reload_requested = true;
 }
 
-static bool mkpipe_and_watch(const char* path, ev_callback_t cb) {
-	(void)panutisysf_mkpipe(path);
-	int fd = handle_open(path);
+static bool watch_new(int fd, ev_callback_t cb) {
 	if (fd < 0) {
 		return false;
 	}
@@ -220,19 +213,14 @@ static bool mkpipe_and_watch(const char* path, ev_callback_t cb) {
 	return true;
 }
 
+static bool mkpipe_and_watch(const char* path, ev_callback_t cb) {
+	/* mkpipe returns the read end; handle_open() would give us the write end */
+	return watch_new((int)panutisysf_mkpipe(path), cb);
+}
+
 static bool mkpoint_and_watch(const char* path, ev_callback_t cb) {
-	(void)panutisysf_mkpoint(path);
-	int fd = handle_open(path);
-	if (fd < 0) {
-		return false;
-	}
-	
-	if (ev_add(fd, cb, NULL) != 0) {
-		handle_close(fd);
-		return false;
-	}
-	
-	return true;
+	/* mkpoint returns a watchable handle; points cannot be read */
+	return watch_new((int)panutisysf_mkpoint(path), cb);
 }
 
 void pint_control_poll(void) {

@@ -34,6 +34,7 @@ static const dkr_candidate_t candidates[] = {
 static bool shutdown_requested;
 static bool restart_requested;
 static bool shutdown_watching;
+static bool control_watching;
 
 static void shutdown_callback(int fd, void* arg) {
 	(void)fd;
@@ -127,7 +128,7 @@ int main() {
 	pint_banner();
 
 	shutdown_watch_init();
-	pint_control_init();
+	control_watching = pint_control_init();
 
 	if (!graph_targ_start()) {
 		pint_step("graph start", false);
@@ -139,7 +140,7 @@ int main() {
 
 	while (!shutdown_requested && !restart_requested) {
 		service_supervise();
-		if (shutdown_watching) {
+		if (shutdown_watching || control_watching) {
 			ev_loop(10);
 		} else {
 			sleep(10);

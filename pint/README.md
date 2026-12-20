@@ -18,6 +18,24 @@ Shutdown/restart starts when `/svc/shutdown`, `/svc/restart`, or `/dvc/acpi/powe
 Targets are shut down in reverse dependency order. soooooo,,,,  
 after all targets are shutdown, sync filesystems then unmount dkr then shutdown/restart.
 
+## Control
+
+Pint watches these entries under `/svc/pint`:
+
+- `start`: write a target name; pint starts its unmet requires first, then the target
+- `stop`: write a target name; pint stops running dependents first, then the target
+- `restart`: write a service name; pint restarts only that service
+- `reload`: activate to reread target files and rebuild the dependency graph
+
+The `pintctl` utility talks to these control nodes:
+
+```
+pintctl start <target>
+pintctl stop <target>
+pintctl restart <service>
+pintctl reload
+```
+
 ## Target file format
 
 ex.
