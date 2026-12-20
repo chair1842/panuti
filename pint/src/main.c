@@ -144,6 +144,7 @@ int main() {
 		} else {
 			sleep(10);
 		}
+		pint_control_poll();
 	}
 
 	pint_clear();

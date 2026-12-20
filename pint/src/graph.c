@@ -122,6 +122,31 @@ static void reset_target(target_t* target, void* context) {
 	target->dependent_count = 0;
 }
 
+static void reset_target_for_reload(target_t* target, void* context) {
+	(void)context;
+
+	if (target->state != TARGSTATE_RUNNING) {
+		if (target->state != TARGSTATE_DONE) {
+			target->state = TARGSTATE_IDLE;
+		}
+		
+		target->pid = 0;
+		target->restart_delay_cs = 0;
+		target->restart_failures = 0;
+		target->next_restart_tick = 0;
+	}
+
+	target->visitstate = VISIT_UNSEEN;
+	target->remaining_dependencies = 0;
+}
+
+static void clear_dependents(target_t* target, void* context) {
+	(void)context;
+	free_string_list(target->dependents);
+	target->dependents = NULL;
+	target->dependent_count = 0;
+}
+
 static void compute_dependencies(target_t* target, void* context) {
 	(void)context;
 
@@ -285,11 +310,15 @@ static void mark_reachable(target_t* target) {
 	}
 }
 
-bool graph_init(void) {
+static bool graph_build_locked(bool preserve_runtime) {
 	graph_build_context_t context = { true };
 
-	start_order_clear();
-	targetreg_for_each(reset_target, NULL);
+	targetreg_for_each(clear_dependents, NULL);
+	if (preserve_runtime) {
+		targetreg_for_each(reset_target_for_reload, NULL);
+	} else {
+		targetreg_for_each(reset_target, NULL);
+	}
 
 	target_t* default_target = targetreg_find("default");
 	if (!default_target) {
@@ -302,7 +331,11 @@ bool graph_init(void) {
 
 	targetreg_for_each(build_dependents, &context);
 	if (!context.ok) {
-		targetreg_for_each(reset_target, NULL);
+		targetreg_reset_visitstates();
+		if (!preserve_runtime) {
+			targetreg_for_each(reset_target, NULL);
+		}
+		
 		return false;
 	}
 
@@ -311,6 +344,10 @@ bool graph_init(void) {
 	targetreg_reset_visitstates();
 	if (!scan_hard_graph(default_target)) {
 		targetreg_reset_visitstates();
+		if (!preserve_runtime) {
+			targetreg_for_each(reset_target, NULL);
+		}
+		
 		return false;
 	}
 
@@ -318,6 +355,15 @@ bool graph_init(void) {
 	mark_reachable(default_target);
 	targetreg_reset_visitstates();
 	return true;
+}
+
+bool graph_init(void) {
+	start_order_clear();
+	return graph_build_locked(false);
+}
+
+bool graph_reload(void) {
+	return graph_build_locked(true);
 }
 
 static bool requires_name(const target_t* target, const char* name) {

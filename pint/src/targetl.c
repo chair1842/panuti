@@ -287,11 +287,187 @@ static void free_target(target_t* t) {
 	free_string_list(t->requires);
 	free_string_list(t->wants);
 	free_string_list(t->argv);
+	free_string_list(t->dependents);
 	free(t->exec);
 	free(t->dev);
 	free(t->fstype);
 	free(t->where);
 	free(t);
+}
+
+static void free_target_contents(target_t* t) {
+	if (!t) {
+		return;
+	}
+
+	free_string_list(t->requires);
+	free_string_list(t->wants);
+	free_string_list(t->argv);
+	free_string_list(t->dependents);
+	free(t->exec);
+	free(t->dev);
+	free(t->fstype);
+	free(t->where);
+	t->requires = NULL;
+	t->require_count = 0;
+	t->wants = NULL;
+	t->want_count = 0;
+	t->argv = NULL;
+	t->argc = 0;
+	t->dependents = NULL;
+	t->dependent_count = 0;
+	t->exec = NULL;
+	t->dev = NULL;
+	t->fstype = NULL;
+	t->where = NULL;
+}
+
+static bool copy_string_list(char*** dst, size_t* dst_count, char** src, size_t src_count) {
+	*dst = NULL;
+	*dst_count = 0;
+	for (size_t i = 0; i < src_count; i++) {
+		if (!append_string(dst, dst_count, src[i])) {
+			free_string_list(*dst);
+			*dst = NULL;
+			*dst_count = 0;
+			return false;
+		}
+	}
+	
+	return true;
+}
+
+static bool update_target(target_t* dst, target_t* src) {
+	free_target_contents(dst);
+	dst->kind = src->kind;
+	dst->srestart_type = src->srestart_type;
+
+	if (!copy_string_list(&dst->requires, &dst->require_count, src->requires, src->require_count)) {
+		return false;
+	} else if (!copy_string_list(&dst->wants, &dst->want_count, src->wants, src->want_count)) {
+		return false;
+	} else if (!copy_string_list(&dst->argv, &dst->argc, src->argv, src->argc)) {
+		return false;
+	}
+
+	if (src->exec) {
+		dst->exec = strdup(src->exec);
+		if (!dst->exec) {
+			return false;
+		}
+	}
+	
+	if (src->dev) {
+		dst->dev = strdup(src->dev);
+		if (!dst->dev) {
+			return false;
+		}
+	}
+	
+	if (src->fstype) {
+		dst->fstype = strdup(src->fstype);
+		if (!dst->fstype) {
+			return false;
+		}
+	}
+	
+	if (src->where) {
+		dst->where = strdup(src->where);
+		if (!dst->where) {
+			return false;
+		}
+	}
+	
+	return true;
+}
+
+static bool load_target_file(const char* path, const char* name) {
+	dirent_entry_t st;
+	if (stat(path, &st) != 0 || st.type == INODE_DIR) {
+		pint_printf("pint: cannot stat target file: %s\n", path);
+		return false;
+	}
+	
+	if (st.size == (size_t)-1 || st.size > PINT_TARGETFILE_MAX) {
+		pint_printf("pint: target file invalid or too large: %s\n", path);
+		return false;
+	}
+
+	char* data = malloc(st.size + 1);
+	if (!data) {
+		pint_printf("pint: out of memory loading target: %s\n", path);
+		return false;
+	}
+
+	FILE* file = fopen(path, "r");
+	if (!file) {
+		pint_printf("pint: cannot open target file: %s\n", path);
+		free(data);
+		return false;
+	}
+
+	size_t b = 0;
+	while (b < st.size) {
+		size_t n = fread(data + b, 1, st.size - b, file);
+		if (n == 0) {
+			break;
+		}
+		
+		b += n;
+	}
+
+	int read_failed = ferror(file);
+	fclose(file);
+
+	if (read_failed || b < st.size) {
+		pint_printf("pint: cannot read target file: %s\n", path);
+		free(data);
+		return false;
+	}
+
+	data[b] = '\0';
+
+	target_t* t = calloc(1, sizeof(*t));
+	if (!t) {
+		pint_printf("pint: out of memory loading target: %s\n", path);
+		free(data);
+		return false;
+	}
+
+	if (!parse_targetf(data, t)) {
+		pint_printf("pint: invalid target file: %s\n", path);
+		free_target(t);
+		free(data);
+		return false;
+	}
+
+	t->name = strdup(name);
+	free(data);
+	if (!t->name) {
+		pint_printf("pint: out of memory loading target: %s\n", path);
+		free_target(t);
+		return false;
+	}
+
+	target_t* existing = targetreg_find(name);
+	if (existing) {
+		bool ok = update_target(existing, t);
+		free_target(t);
+		if (!ok) {
+			pint_printf("pint: out of memory updating target: %s\n", name);
+			return false;
+		}
+		
+		return true;
+	}
+
+	if (!targetreg_insert(t)) {
+		pint_printf("pint: duplicate or invalid target name: %s\n", t->name);
+		free_target(t);
+		return false;
+	}
+
+	return true;
 }
 
 bool load_targets(void) {
@@ -322,90 +498,12 @@ bool load_targets(void) {
 		path[dirlen] = '/';
 		memcpy(path + dirlen + 1, entry.name, namelen + 1);
 
-		dirent_entry_t st;
-		if (stat(path, &st) != 0 || st.type == INODE_DIR) {
-			pint_printf("pint: cannot stat target file: %s\n", path);
-			ok = false;
-			continue;
-		}
-		
-		if (st.size == (size_t)-1 || st.size > PINT_TARGETFILE_MAX) {
-			pint_printf("pint: target file invalid or too large: %s\n", path);
-			ok = false;
-			continue;
-		}
-
-		char* data = malloc(st.size + 1);
-		if (!data) {
-			pint_printf("pint: out of memory loading target: %s\n", path);
-			ok = false;
-			continue;
-		}
-
-		FILE* file = fopen(path, "r");
-		if (!file) {
-			pint_printf("pint: cannot open target file: %s\n", path);
-			free(data);
-			ok = false;
-			continue;
-		}
-
-		size_t b = 0;
-		while (b < st.size) {
-			size_t n = fread(data + b, 1, st.size - b, file);
-			if (n == 0) {
-				break;
-			}
-
-			b += n;
-		}
-
-		int read_failed = ferror(file);
-		fclose(file);
-
-		if (read_failed || b < st.size) {
-			pint_printf("pint: cannot read target file: %s\n", path);
-			free(data);
-			ok = false;
-			continue;
-		}
-
-		data[b] = '\0';
-
-		target_t* t = calloc(1, sizeof(*t));
-		if (!t) {
-			pint_printf("pint: out of memory loading target: %s\n", path);
-			free(data);
-			ok = false;
-			continue;
-		}
-
-		if (!parse_targetf(data, t)) {
-			pint_printf("pint: invalid target file: %s\n", path);
-			free_target(t);
-			free(data);
-			ok = false;
-			continue;
-		}
-
+		char name[PINT_TARGETPATH_MAX];
 		size_t baselen = namelen - PINT_TARGETSUFFIX_LEN;
-		t->name = malloc(baselen + 1);
-		if (!t->name) {
-			pint_printf("pint: out of memory loading target: %s\n", path);
-			free(data);
-			free_target(t);
-			ok = false;
-			continue;
-		}
+		memcpy(name, entry.name, baselen);
+		name[baselen] = '\0';
 
-		memcpy(t->name, entry.name, baselen);
-		t->name[baselen] = '\0';
-
-		free(data);
-
-		if (!targetreg_insert(t)) {
-			pint_printf("pint: duplicate or invalid target name: %s\n", t->name);
-			free_target(t);
+		if (!load_target_file(path, name)) {
 			ok = false;
 		}
 	}
@@ -413,3 +511,4 @@ bool load_targets(void) {
 	handle_close(dirfd);
 	return ok;
 }
+

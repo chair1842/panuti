@@ -6,5 +6,6 @@
 #include <stdbool.h>
 
 bool pint_control_init(void);
+void pint_control_poll(void);
 
 #endif
