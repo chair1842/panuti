@@ -29,6 +29,16 @@ static size_t service_count;
 static size_t service_cap;
 static uint32_t service_tick;
 
+static service_record_t* find_record(target_t* target) {
+	for (size_t i = 0; i < service_count; i++) {
+		if (services[i].target == target) {
+			return &services[i];
+		}
+	}
+	
+	return NULL;
+}
+
 static service_record_t* add_service(target_t* target) {
 	if (service_count == service_cap) {
 		size_t next_cap = service_cap ? service_cap * 2 : 8;
@@ -109,14 +119,29 @@ bool runtarg_service(target_t* target) {
 		return false;
 	}
 
-	service_record_t* record = add_service(target);
+	service_record_t* record = find_record(target);
 	if (!record) {
-		pint_printf("pint: out of memory tracking service '%s'\n", target->name ? target->name : "?");
+		record = add_service(target);
+		if (!record) {
+			pint_printf("pint: out of memory tracking service '%s'\n", target->name ? target->name : "?");
+			target->state = TARGSTATE_FAILED;
+			return false;
+		}
+	}
+
+	record->stopping = false;
+	record->ready_notified = false;
+	record->alive_ticks = 0;
+	target->restart_delay_cs = 0;
+	target->restart_failures = 0;
+	target->next_restart_tick = 0;
+
+	if (!spawn_service(record)) {
 		target->state = TARGSTATE_FAILED;
 		return false;
 	}
 
-	return spawn_service(record);
+	return true;
 }
 
 static void mark_ready(service_record_t* record) {
@@ -289,32 +314,75 @@ void service_supervise(void) {
 	}
 }
 
-bool shutdownt_service(target_t* target) {
+bool service_stop(target_t* target) {
 	if (!target) {
 		return false;
 	}
 
-	for (size_t i = 0; i < service_count; i++) {
-		service_record_t* record = &services[i];
-		if (record->target != target) {
-			continue;
-		}
-
-		record->stopping = true;
-
-		if (record->pid != 0) {
-			pid_t pid = record->pid;
-			int ec = 0;
-			kill(pid);
-			wait(pid, &ec);
-			record->pid = 0;
-			target->pid = 0;
-		}
-
+	service_record_t* record = find_record(target);
+	if (!record) {
 		target->state = TARGSTATE_SHUTDOWN;
+		target->pid = 0;
 		return true;
 	}
 
+	record->stopping = true;
+	if (record->pid != 0) {
+		pid_t pid = record->pid;
+		int ec = 0;
+		kill(pid);
+		wait(pid, &ec);
+		record->pid = 0;
+		target->pid = 0;
+	}
+
+	record->stopping = false;
+	record->ready_notified = false;
+	record->alive_ticks = 0;
+	target->next_restart_tick = 0;
 	target->state = TARGSTATE_SHUTDOWN;
+	return true;
+}
+
+bool shutdownt_service(target_t* target) {
+	return service_stop(target);
+}
+
+bool service_restart(target_t* target) {
+	if (!target || target->kind != TARGKIND_SERVICE) {
+		return false;
+	}
+
+	service_record_t* record = find_record(target);
+	if (!record) {
+		record = add_service(target);
+		if (!record) {
+			return false;
+		}
+	}
+
+	record->stopping = true;
+	if (record->pid != 0) {
+		pid_t pid = record->pid;
+		int ec = 0;
+		kill(pid);
+		wait(pid, &ec);
+		record->pid = 0;
+		target->pid = 0;
+	}
+
+	record->stopping = false;
+	record->ready_notified = false;
+	record->alive_ticks = 0;
+	target->restart_delay_cs = 0;
+	target->restart_failures = 0;
+	target->next_restart_tick = 0;
+
+	if (!spawn_service(record)) {
+		target->state = TARGSTATE_FAILED;
+		return false;
+	}
+
+	target->state = TARGSTATE_RUNNING;
 	return true;
 }

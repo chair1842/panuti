@@ -492,6 +492,158 @@ bool graph_targ_start(void) {
 	return ok;
 }
 
+static bool start_one(target_t* target) {
+	if (!target) {
+		return false;
+	}
+	
+	if (target->state == TARGSTATE_RUNNING || target->state == TARGSTATE_DONE) {
+		return true;
+	}
+
+	if (target->state == TARGSTATE_FAILED || target->state == TARGSTATE_SHUTDOWN || target->state == TARGSTATE_TERMINATED) {
+		target->state = TARGSTATE_IDLE;
+		target->pid = 0;
+		target->restart_delay_cs = 0;
+		target->restart_failures = 0;
+		target->next_restart_tick = 0;
+	}
+
+	for (size_t i = 0; i < target->require_count; i++) {
+		target_t* dep = targetreg_find(target->requires[i]);
+		if (!dep) {
+			pint_printf("pint: target '%s' requires missing '%s'\n", target->name ? target->name : "?", target->requires[i]);
+			return false;
+		}
+		
+		if (dep->state == TARGSTATE_RUNNING || dep->state == TARGSTATE_DONE) {
+			continue;
+		}
+		
+		if (!start_one(dep)) {
+			return false;
+		}
+	}
+
+	if (target->state == TARGSTATE_RUNNING || target->state == TARGSTATE_DONE) {
+		return true;
+	}
+
+	target->state = TARGSTATE_RUNNING;
+	target->pid = 0;
+	if (!runtarg_auto(target)) {
+		if (target->kind != TARGKIND_SERVICE) {
+			target->state = TARGSTATE_FAILED;
+		}
+		
+		return false;
+	}
+
+	if (should_report(target)) {
+		pint_target(target->name, true);
+		note_start_order(target);
+	}
+
+	if (target->kind != TARGKIND_SERVICE) {
+		target->state = TARGSTATE_DONE;
+		satisfy_dependents(target);
+	}
+	
+	return true;
+}
+
+bool graph_start_target(const char* name) {
+	if (!name) {
+		return false;
+	}
+	
+	target_t* target = targetreg_find(name);
+	if (!target) {
+		return false;
+	}
+	
+	if (strcmp(name, "default") == 0) {
+		return false;
+	}
+	
+	if (target->state == TARGSTATE_RUNNING || target->state == TARGSTATE_DONE) {
+		return true;
+	}
+
+	if (target->state == TARGSTATE_FAILED || target->state == TARGSTATE_SHUTDOWN || target->state == TARGSTATE_TERMINATED) {
+		target->state = TARGSTATE_IDLE;
+		target->pid = 0;
+		target->restart_delay_cs = 0;
+		target->restart_failures = 0;
+		target->next_restart_tick = 0;
+	}
+
+	bool ok = start_one(target);
+	if (!ok && target->state != TARGSTATE_RUNNING) {
+		if (target->kind != TARGKIND_SERVICE) {
+			target->state = TARGSTATE_FAILED;
+		}
+	}
+	
+	return ok;
+}
+
+static bool stop_one(target_t* target) {
+	if (!target) {
+		return false;
+	}
+
+	for (size_t i = 0; i < target->dependent_count; i++) {
+		target_t* dep = targetreg_find(target->dependents[i]);
+		if (!dep) {
+			continue;
+		}
+		
+		if (dep->state == TARGSTATE_RUNNING || (dep->kind == TARGKIND_MOUNT && dep->state == TARGSTATE_DONE)) {
+			(void)stop_one(dep);
+		}
+	}
+
+	if (target->state != TARGSTATE_RUNNING && !(target->kind == TARGKIND_MOUNT && target->state == TARGSTATE_DONE)) {
+		return true;
+	}
+
+	bool ok = true;
+	if (target->kind == TARGKIND_SERVICE) {
+		ok = service_stop(target);
+	} else {
+		ok = shutdownt_auto(target);
+		if (!ok) {
+			target->state = TARGSTATE_FAILED;
+		} else {
+			target->state = TARGSTATE_SHUTDOWN;
+		}
+	}
+
+	if (should_report(target)) {
+		pint_shutdown_target(target->name, ok);
+	}
+	
+	return ok;
+}
+
+bool graph_stop_target(const char* name) {
+	if (!name) {
+		return false;
+	}
+	
+	target_t* target = targetreg_find(name);
+	if (!target) {
+		return false;
+	}
+	
+	if (strcmp(name, "default") == 0) {
+		return false;
+	}
+	
+	return stop_one(target);
+}
+
 bool graph_targ_shutdown(void) {
 	bool ok = true;
 

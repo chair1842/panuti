@@ -9,5 +9,7 @@ bool graph_init();
 bool graph_targ_start();
 bool graph_targ_shutdown();
 void graph_target_failed(target_t* target);
+bool graph_start_target(const char* name);
+bool graph_stop_target(const char* name);
 
 #endif

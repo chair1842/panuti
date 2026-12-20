@@ -18,6 +18,8 @@ bool shutdownt_mount(target_t* target);
 bool shutdownt_service(target_t* target);
 
 void service_supervise(void);
+bool service_restart(target_t* target);
+bool service_stop(target_t* target);
 
 bool pint_tty_init(void);
 int pint_tty_in(void);

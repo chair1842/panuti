@@ -13,6 +13,7 @@
 #include <panuti/event.h>
 #include <panuti/handle.h>
 #include <panuti/syscall/syscallsf.h>
+#include "control.h"
 
 #define DKRPATH "/dkr"
 #define TARGETDIRPATH "/dkr/pda/pint/targets"
@@ -126,6 +127,7 @@ int main() {
 	pint_banner();
 
 	shutdown_watch_init();
+	pint_control_init();
 
 	if (!graph_targ_start()) {
 		pint_step("graph start", false);
