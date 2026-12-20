@@ -7,6 +7,7 @@
 #include "targetreg.h"
 #include <stdlib.h>
 #include <string.h>
+#include <panuti/process.h>
 
 typedef struct graph_build_context {
 	bool ok;
@@ -89,6 +90,22 @@ static bool string_list_contains(char** list, size_t count, const char* name) {
 	return false;
 }
 
+static bool name_seen(const target_t* target, const char* name, size_t require_index, size_t want_index) {
+	for (size_t i = 0; i < require_index; i++) {
+		if (strcmp(target->requires[i], name) == 0) {
+			return true;
+		}
+	}
+	
+	for (size_t i = 0; i < want_index; i++) {
+		if (strcmp(target->wants[i], name) == 0) {
+			return true;
+		}
+	}
+	
+	return false;
+}
+
 static void reset_target(target_t* target, void* context) {
 	(void)context;
 
@@ -96,13 +113,37 @@ static void reset_target(target_t* target, void* context) {
 	target->visitstate = VISIT_UNSEEN;
 	target->pid = 0;
 	target->remaining_dependencies = 0;
+	target->restart_delay_cs = 0;
+	target->restart_failures = 0;
+	target->next_restart_tick = 0;
 
 	free_string_list(target->dependents);
 	target->dependents = NULL;
 	target->dependent_count = 0;
+}
+
+static void compute_dependencies(target_t* target, void* context) {
+	(void)context;
+
+	if (target->visitstate != VISIT_DONE) {
+		return;
+	}
+
+	target->remaining_dependencies = 0;
 
 	for (size_t i = 0; i < target->require_count; i++) {
-		if (!string_list_contains(target->requires, i, target->requires[i])) {
+		if (!name_seen(target, target->requires[i], i, 0)) {
+			target->remaining_dependencies++;
+		}
+	}
+	
+	for (size_t i = 0; i < target->want_count; i++) {
+		if (name_seen(target, target->wants[i], target->require_count, i)) {
+			continue;
+		}
+		
+		target_t* dep = targetreg_find(target->wants[i]);
+		if (dep && dep->visitstate == VISIT_DONE) {
 			target->remaining_dependencies++;
 		}
 	}
@@ -139,14 +180,52 @@ static void build_dependents(target_t* target, void* opaque) {
 		return;
 	}
 
+	if (target->visitstate != VISIT_DONE) {
+		return;
+	}
+
 	for (size_t i = 0; i < target->require_count; i++) {
 		target_t* dependency = targetreg_find(target->requires[i]);
 		if (!dependency) {
+			pint_printf(
+				"pint: target '%s' requires missing '%s'\n",
+				target->name ? target->name : "?",
+				target->requires[i]
+			);
+			
 			context->ok = false;
 			return;
 		}
 
 		if (!append_dependent(dependency, target->name)) {
+			pint_printf(
+				"pint: out of memory wiring dependency '%s' -> '%s'\n",
+				dependency->name ? dependency->name : "?",
+				target->name ? target->name : "?"
+			);
+			
+			context->ok = false;
+			return;
+		}
+	}
+
+	for (size_t i = 0; i < target->want_count; i++) {
+		target_t* dependency = targetreg_find(target->wants[i]);
+		if (!dependency || dependency->visitstate != VISIT_DONE) {
+			continue;
+		}
+		
+		if (string_list_contains(target->requires, target->require_count, target->wants[i])) {
+			continue;
+		}
+
+		if (!append_dependent(dependency, target->name)) {
+			pint_printf(
+				"pint: out of memory wiring want '%s' -> '%s'\n",
+				dependency->name ? dependency->name : "?",
+				target->name ? target->name : "?"
+			);
+			
 			context->ok = false;
 			return;
 		}
@@ -163,13 +242,25 @@ static bool scan_hard_graph(target_t* target) {
 	}
 
 	if (target->visitstate == VISIT_ACTIVE) {
+		pint_printf("pint: dependency cycle involving '%s'\n", target->name ? target->name : "?");
 		return false;
 	}
 
 	target->visitstate = VISIT_ACTIVE;
 
 	for (size_t i = 0; i < target->require_count; i++) {
-		if (!scan_hard_graph(targetreg_find(target->requires[i]))) {
+		target_t* dep = targetreg_find(target->requires[i]);
+		if (!dep) {
+			pint_printf(
+				"pint: target '%s' requires missing '%s'\n",
+				target->name ? target->name : "?",
+				target->requires[i]
+			);
+			
+			return false;
+		}
+		
+		if (!scan_hard_graph(dep)) {
 			return false;
 		}
 	}
@@ -199,15 +290,26 @@ bool graph_init(void) {
 
 	start_order_clear();
 	targetreg_for_each(reset_target, NULL);
-	targetreg_for_each(build_dependents, &context);
 
+	target_t* default_target = targetreg_find("default");
+	if (!default_target) {
+		pint_printf("pint: missing default target\n");
+		return false;
+	}
+
+	targetreg_reset_visitstates();
+	mark_reachable(default_target);
+
+	targetreg_for_each(build_dependents, &context);
 	if (!context.ok) {
 		targetreg_for_each(reset_target, NULL);
 		return false;
 	}
 
-	target_t* default_target = targetreg_find("default");
-	if (!default_target || !scan_hard_graph(default_target)) {
+	targetreg_for_each(compute_dependencies, NULL);
+
+	targetreg_reset_visitstates();
+	if (!scan_hard_graph(default_target)) {
 		targetreg_reset_visitstates();
 		return false;
 	}
@@ -216,6 +318,16 @@ bool graph_init(void) {
 	mark_reachable(default_target);
 	targetreg_reset_visitstates();
 	return true;
+}
+
+static bool requires_name(const target_t* target, const char* name) {
+	for (size_t i = 0; i < target->require_count; i++) {
+		if (strcmp(target->requires[i], name) == 0) {
+			return true;
+		}
+	}
+	
+	return false;
 }
 
 static void fail_target(target_t* target) {
@@ -233,7 +345,38 @@ static void fail_target(target_t* target) {
 	}
 
 	for (size_t i = 0; i < target->dependent_count; i++) {
-		fail_target(targetreg_find(target->dependents[i]));
+		target_t* dependent = targetreg_find(target->dependents[i]);
+		if (!dependent) {
+			continue;
+		}
+		
+		if (requires_name(dependent, target->name)) {
+			fail_target(dependent);
+		} else if (dependent->state == TARGSTATE_IDLE && dependent->remaining_dependencies > 0) {
+			dependent->remaining_dependencies--;
+		}
+	}
+}
+
+static void clear_visit(target_t* target, void* context) {
+	(void)context;
+	target->visitstate = VISIT_UNSEEN;
+}
+
+void graph_target_failed(target_t* target) {
+	if (!target) {
+		return;
+	}
+	
+	targetreg_for_each(clear_visit, NULL);
+	fail_target(target);
+	targetreg_reset_visitstates();
+	
+	{
+		target_t* def = targetreg_find("default");
+		if (def) {
+			mark_reachable(def);
+		}
 	}
 }
 
@@ -248,7 +391,11 @@ static void satisfy_dependents(target_t* target) {
 
 static void start_ready_target(target_t* target, void* opaque) {
 	graph_run_context_t* context = opaque;
-	if (target->visitstate != VISIT_DONE || target->state != TARGSTATE_IDLE || target->remaining_dependencies != 0) {
+	if (
+		target->visitstate != VISIT_DONE ||
+		target->state != TARGSTATE_IDLE ||
+		target->remaining_dependencies != 0
+	) {
 		return;
 	}
 
@@ -265,6 +412,10 @@ static void start_ready_target(target_t* target, void* opaque) {
 		note_start_order(target);
 	}
 
+	if (target->kind == TARGKIND_SERVICE) {
+		return;
+	}
+
 	satisfy_dependents(target);
 }
 
@@ -272,6 +423,27 @@ static void check_unstarted(target_t* target, void* opaque) {
 	bool* ok = opaque;
 	if (target->visitstate == VISIT_DONE && target->state == TARGSTATE_IDLE) {
 		*ok = false;
+	}
+}
+
+static void has_blocker(target_t* target, void* opaque) {
+	bool* blocked = opaque;
+	if (*blocked) {
+		return;
+	}
+	if (target->visitstate != VISIT_DONE) {
+		return;
+	}
+	if (target->state == TARGSTATE_IDLE || target->state == TARGSTATE_RUNNING) {
+		*blocked = true;
+	}
+}
+
+static void fail_unstarted(target_t* target, void* context) {
+	(void)context;
+	if (target->visitstate == VISIT_DONE && target->state == TARGSTATE_IDLE) {
+		pint_printf("pint: target '%s' could not be started (unmet deps)\n", target->name ? target->name : "?");
+		fail_target(target);
 	}
 }
 
@@ -287,14 +459,27 @@ bool graph_targ_start(void) {
 	targetreg_reset_visitstates();
 	mark_reachable(default_target);
 
-	graph_run_context_t context = { false };
-	while (true) {
-		context.progressed = false;
+	while (default_target->state != TARGSTATE_DONE && default_target->state != TARGSTATE_FAILED) {
+		graph_run_context_t context = { false };
 		targetreg_for_each(start_ready_target, &context);
-		if (!context.progressed) {
+
+		service_supervise();
+
+		bool blocked = false;
+		targetreg_for_each(has_blocker, &blocked);
+
+		if (!context.progressed && !blocked) {
 			break;
 		}
+
+		if (!context.progressed) {
+			sleep(10);
+		}
 	}
+
+	targetreg_reset_visitstates();
+	mark_reachable(default_target);
+	targetreg_for_each(fail_unstarted, NULL);
 
 	bool ok = true;
 	targetreg_for_each(check_unstarted, &ok);

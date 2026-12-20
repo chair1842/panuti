@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
+#include "runners.h"
 #include <panuti/dirent.h>
 #include <panuti/handle.h>
 #include <panuti/stat.h>
@@ -297,9 +297,11 @@ static void free_target(target_t* t) {
 bool load_targets(void) {
 	int dirfd = handle_open(PINT_TARGETDIR);
 	if (dirfd < 0) {
+		pint_printf("pint: cannot open target dir %s\n", PINT_TARGETDIR);
 		return false;
 	}
 
+	bool ok = true;
 	dirent_entry_t entry;
 	while (readdir(dirfd, &entry) == 0) {
 		size_t namelen = strlen(entry.name);
@@ -311,6 +313,8 @@ bool load_targets(void) {
 		char path[PINT_TARGETPATH_MAX];
 		size_t dirlen = strlen(PINT_TARGETDIR);
 		if (dirlen + 1 + namelen + 1 > sizeof(path)) {
+			pint_printf("pint: target path too long: %s\n", entry.name);
+			ok = false;
 			continue;
 		}
 
@@ -319,18 +323,30 @@ bool load_targets(void) {
 		memcpy(path + dirlen + 1, entry.name, namelen + 1);
 
 		dirent_entry_t st;
-		if (stat(path, &st) != 0 || st.type == INODE_DIR || st.size == (size_t)-1 || st.size > PINT_TARGETFILE_MAX) {
+		if (stat(path, &st) != 0 || st.type == INODE_DIR) {
+			pint_printf("pint: cannot stat target file: %s\n", path);
+			ok = false;
+			continue;
+		}
+		
+		if (st.size == (size_t)-1 || st.size > PINT_TARGETFILE_MAX) {
+			pint_printf("pint: target file invalid or too large: %s\n", path);
+			ok = false;
 			continue;
 		}
 
 		char* data = malloc(st.size + 1);
 		if (!data) {
+			pint_printf("pint: out of memory loading target: %s\n", path);
+			ok = false;
 			continue;
 		}
 
 		FILE* file = fopen(path, "r");
 		if (!file) {
+			pint_printf("pint: cannot open target file: %s\n", path);
 			free(data);
+			ok = false;
 			continue;
 		}
 
@@ -348,7 +364,9 @@ bool load_targets(void) {
 		fclose(file);
 
 		if (read_failed || b < st.size) {
+			pint_printf("pint: cannot read target file: %s\n", path);
 			free(data);
+			ok = false;
 			continue;
 		}
 
@@ -356,21 +374,27 @@ bool load_targets(void) {
 
 		target_t* t = calloc(1, sizeof(*t));
 		if (!t) {
+			pint_printf("pint: out of memory loading target: %s\n", path);
 			free(data);
+			ok = false;
 			continue;
 		}
 
 		if (!parse_targetf(data, t)) {
+			pint_printf("pint: invalid target file: %s\n", path);
 			free_target(t);
 			free(data);
+			ok = false;
 			continue;
 		}
 
 		size_t baselen = namelen - PINT_TARGETSUFFIX_LEN;
 		t->name = malloc(baselen + 1);
 		if (!t->name) {
+			pint_printf("pint: out of memory loading target: %s\n", path);
 			free(data);
 			free_target(t);
+			ok = false;
 			continue;
 		}
 
@@ -380,10 +404,12 @@ bool load_targets(void) {
 		free(data);
 
 		if (!targetreg_insert(t)) {
+			pint_printf("pint: duplicate or invalid target name: %s\n", t->name);
 			free_target(t);
+			ok = false;
 		}
 	}
 
 	handle_close(dirfd);
-	return true;
+	return ok;
 }

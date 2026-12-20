@@ -58,6 +58,9 @@ typedef struct target {
 	size_t argc;
 	srestart_type_t srestart_type; // service only
 	pid_t pid;
+	uint32_t restart_delay_cs;
+	uint32_t restart_failures;
+	uint32_t next_restart_tick;
 	
 	// mount only
 	char* dev;
