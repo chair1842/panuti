@@ -25,6 +25,8 @@ int ext2_write_block(ext2_t* fs, uint32_t block, const void* buf);
 uint64_t ext2_inode_size(ext2_t* fs, const ext2_inode_hdr_t* hdr);
 int ext2_read_inode(ext2_t* fs, uint32_t inum, ext2_inode_hdr_t* out);
 void ext2_inode_cache_store(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* hdr);
+int ext2_inode_cache_dirty(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* hdr);
+int ext2_inode_cache_flush(ext2_t* fs);
 int ext2_inode_locate(ext2_t* fs, uint32_t inum, uint32_t* table_block, uint32_t* byte_off);
 int ext2_write_inode(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* hdr);
 int ext2_indirect_entry(ext2_t* fs, uint32_t block, uint32_t index, uint32_t* out);

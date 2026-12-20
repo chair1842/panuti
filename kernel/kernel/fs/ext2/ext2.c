@@ -57,18 +57,17 @@ static void ext2_stamp(ext2_inode_hdr_t* hdr, bool atime, bool mtime, bool ctime
 }
 
 static void ext2_touch_atime(ext2_t* fs, uint32_t inum, ext2_inode_hdr_t* hdr) {
-	if (fs->read_only) {
+	if (!fs || !hdr || fs->read_only) {
 		return;
 	}
 
 	uint32_t now = ext2_now();
-
 	if (hdr->atime == now) {
 		return;
 	}
 
 	hdr->atime = now;
-	ext2_write_inode(fs, inum, hdr);
+	ext2_inode_cache_dirty(fs, inum, hdr);
 }
 
 static int ext2_sync(void* fs_impl) {
@@ -86,10 +85,16 @@ static int ext2_sync(void* fs_impl) {
 		return PANUTIERRNO_PLAINERR;
 	}
 
+	if (ext2_inode_cache_flush(fs) != BLOCK_OK) {
+		return PANUTIERRNO_PLAINERR;
+	}
+
 	if (ext2_sync_metadata(fs) != BLOCK_OK) {
 		return PANUTIERRNO_PLAINERR;
 	}
 
+	// data blocks are written before metadata; a single device flush here makes
+	// the whole write durable without flushing after every single block write
 	if (block_flush(fs->block_device) != BLOCK_OK) {
 		return PANUTIERRNO_PLAINERR;
 	}
@@ -102,7 +107,21 @@ static int ext2_sync_result(ext2_t* fs, int rc) {
 		return rc;
 	}
 
-	return ext2_sync(fs);
+	if (!fs || fs->read_only) {
+		return rc;
+	}
+
+	// commit buffered inode updates (e.g. atime) and dirty metadata to the
+	// block device, but don't force a device cache flush on every operation
+	if (ext2_inode_cache_flush(fs) != BLOCK_OK) {
+		return PANUTIERRNO_PLAINERR;
+	}
+
+	if (ext2_sync_metadata(fs) != BLOCK_OK) {
+		return PANUTIERRNO_PLAINERR;
+	}
+
+	return rc;
 }
 
 static int ext2_validate_gdt(ext2_t* fs) {
@@ -140,19 +159,12 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 		return nullptr;
 	}
 
-	// inode_t has nowhere to record the on-disk inode number, so it can only
-	// come from the per-inode state mount and lookup hang off impl
 	ext2_inode_t* dir_inode = dir->impl;
-
 	if (!dir_inode || dir_inode->fs != fs) {
 		return nullptr;
 	}
 
-	// walk() resolves through the mount rather than through the dirent list, so
-	// this is the only thing that stops a repeated lookup of the same name from
-	// allocating another inode every time
 	dirent_t* cached = registry_finddirent(dir, name, len);
-
 	if (cached) {
 		return cached->inode;
 	}
@@ -167,21 +179,17 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 		return nullptr;
 	}
 
-	// looking a name up reads the directory, so its access time moves forward
 	ext2_touch_atime(fs, dir_inode->inum, &dih);
 
 	if (dih.size == 0) {
-		return nullptr; // mke2fs gives a fresh empty directory no blocks at all
+		return nullptr;
 	}
 
-	// a directory cannot be larger than the volume holding it. bounding it here
-	// keeps a corrupt size from turning into a very long scan
 	if ((uint64_t)dih.size > (uint64_t)fs->superblock->blocks_count * fs->block_size) {
 		return nullptr;
 	}
 
 	uint8_t* data = kmalloc(fs->block_size, 1);
-
 	if (!data) {
 		return nullptr;
 	}
@@ -189,10 +197,7 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 	uint32_t nblocks = div_ceil_u32(dih.size, fs->block_size);
 	uint32_t inum = 0;
 
-	// i_block lives at offset 40 of a packed record, so it is not guaranteed to
-	// be aligned. copying it out gives the block mapper a properly aligned array
 	uint32_t i_block[15];
-
 	memcpy(i_block, dih.block, sizeof(i_block));
 
 	for (uint32_t bi = 0; bi < nblocks && inum == 0; bi++) {
@@ -202,38 +207,82 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 			continue; // sparse or corrupt, a later block may still be readable
 		}
 
-		if (ext2_read_block(fs, phys, data) != BLOCK_OK) {
+		uint32_t run = 1;
+		while (bi + run < nblocks && run < 16) {
+			uint32_t next_phys = 0;
+
+			if (ext2_map_block(fs, i_block, bi + run, &next_phys) != 0) {
+				break;
+			}
+
+			if (next_phys != phys + run) {
+				break;
+			}
+
+			run++;
+		}
+
+		uint8_t* run_buf = data;
+		bool allocated = false;
+		if (run > 1) {
+			run_buf = kmalloc((size_t)run * fs->block_size, fs->block_size);
+			if (!run_buf) {
+				run_buf = data;
+				run = 1;
+			} else {
+				allocated = true;
+			}
+		}
+
+		if (
+			block_read_bytes(
+				fs->block_device,
+				(uint64_t)phys * fs->block_size,
+				run * fs->block_size, run_buf
+			)!= BLOCK_OK
+		) {
+			if (allocated) {
+				kfree(run_buf);
+			}
+			
 			continue;
 		}
 
-		uint32_t off = 0;
-		uint32_t hdr_len = ext2_dirent_hdr_len(fs);
+		for (uint32_t r = 0; r < run && inum == 0; r++) {
+			uint8_t* block = run_buf + (size_t)r * fs->block_size;
+			uint32_t off = 0;
+			uint32_t hdr_len = ext2_dirent_hdr_len(fs);
 
-		while (off < fs->block_size) {
-			ext2_dirent_hdr_t d;
+			while (off < fs->block_size) {
+				ext2_dirent_hdr_t d;
 
-			if (ext2_dirent_at(fs, data, off, &d) != 1) {
-				break;
-			}
+				if (ext2_dirent_at(fs, block, off, &d) != 1) {
+					break;
+				}
 
-			if (d.inode == 0) {
+				if (d.inode == 0) {
+					off += d.rec_len;
+					continue;
+				}
+
+				if (d.name_len == 0 ||d.name_len > d.rec_len - hdr_len) {
+					break;
+				}
+
+				if (d.name_len == len && memcmp(block + off + hdr_len, name, len) == 0) {
+					inum = d.inode;
+					break;
+				}
+
 				off += d.rec_len;
-				continue; // deleted entry
 			}
-
-			if (d.name_len == 0 ||
-				d.name_len > d.rec_len - hdr_len) {
-				break;
-			}
-
-			if (d.name_len == len &&
-				memcmp(data + off + hdr_len, name, len) == 0) {
-				inum = d.inode;
-				break;
-			}
-
-			off += d.rec_len;
 		}
+
+		if (allocated) {
+			kfree(run_buf);
+		}
+
+		bi += run - 1;
 	}
 
 	kfree(data);
@@ -242,11 +291,7 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 		return nullptr;
 	}
 
-	// mode is the authority on the type. without the FILETYPE feature byte 7 of
-	// the record is not a type at all, and even with it the value is only a hint,
-	// so trusting it would stick, because this inode is cached for the whole mount
 	ext2_inode_hdr_t child;
-
 	if (ext2_read_inode(fs, inum, &child) != 0 || child.dtime != 0) {
 		return nullptr;
 	}
@@ -259,19 +304,15 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 	} else if (fmt == EXT2_S_IFREG) {
 		type = INODE_FILE;
 	} else {
-		// inode_type_t has no link or device type, and reporting one as a
-		// plain file would only produce a nonsense read later
 		return nullptr;
 	}
 
 	inode_t* n = registry_inode_alloc(type);
-
 	if (!n) {
 		return nullptr;
 	}
 
 	ext2_inode_t* impl = kmalloc(sizeof(ext2_inode_t), alignof(ext2_inode_t));
-
 	if (!impl) {
 		inode_unref(n);
 		return nullptr;
@@ -291,8 +332,6 @@ static inode_t* ext2_lookup(void* fs_impl, inode_t* dir, const char* name, size_
 	impl->next = fs->inode_list;
 	fs->inode_list = impl;
 
-	// hand back the reference registry_inode_alloc started with. the dirent
-	// holds the only remaining one, and drops it on unlink or at unmount
 	inode_unref(n);
 
 	return n;
@@ -1479,7 +1518,30 @@ static int ext2_write(void* file_impl, const void* buf, size_t len, size_t offse
 		int rc;
 
 		if (within == 0 && chunk == fs->block_size) {
-			rc = block_write_bytes(fs->block_device, base, chunk, src);
+			uint32_t run_blocks = 1;
+			uint32_t prev_phys = phys;
+			size_t remaining = len - done - chunk;
+			uint32_t next_index = index + 1;
+
+			while (remaining >= fs->block_size) {
+				uint32_t next_phys = 0;
+
+				if (ext2_map_block(fs, i_block, next_index, &next_phys) != 0 || next_phys == 0) {
+					break;
+				}
+
+				if (next_phys != prev_phys + 1) {
+					break;
+				}
+
+				run_blocks++;
+				prev_phys = next_phys;
+				next_index++;
+				chunk += fs->block_size;
+				remaining -= fs->block_size;
+			}
+
+			rc = block_write_bytes(fs->block_device, base, run_blocks * (size_t)fs->block_size, src);
 		} else {
 			uint8_t* tmp = kmalloc(fs->block_size, fs->block_size);
 
@@ -1842,7 +1904,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		return PANUTIERRNO_NOTFOUND;
 	}
 
-	// the smallest thing that can hold a superblock and one data block
 	if (dev->block_count * dev->block_size < 2048) {
 		return PANUTIERRNO_PLAINERR;
 	}
@@ -1873,7 +1934,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		goto fail;
 	}
 
-	// there are only 0 and 1
 	if (sb->rev_level > 1) {
 		goto fail;
 	}
@@ -1926,8 +1986,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		goto fail;
 	}
 
-	// group_count * inodes_per_group overflows 32 bits well before a large
-	// volume does, so this has to be widened too
 	if ((uint64_t)sb->inodes_count > (uint64_t)fs->group_count * sb->inodes_per_group) {
 		goto fail;
 	}
@@ -1970,14 +2028,11 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		goto fail;
 	}
 
-	// held across readdir calls so a directory scan does not reallocate per entry
 	fs->dir_buf = kmalloc(fs->block_size, 1);
 	if (!fs->dir_buf) {
 		goto fail;
 	}
 
-	// one bitmap block each, so interleaving a block allocation with an inode
-	// allocation does not evict the other's dirty copy
 	fs->block_bitmap.buf = kmalloc(fs->block_size, 1);
 	if (!fs->block_bitmap.buf) {
 		goto fail;
@@ -1988,6 +2043,12 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		goto fail;
 	}
 
+	fs->inode_cache_dirty = false;
+	for (uint32_t i = 0; i < EXT2_INODE_CACHE_SLOTS; i++) {
+		fs->inode_cache[i].num = 0;
+		fs->inode_cache[i].dirty = false;
+	}
+
 	uint64_t gdt_bytes = (uint64_t)fs->group_count * sizeof(ext2_group_desc_t);
 	uint64_t gdt_blocks = (gdt_bytes + fs->block_size - 1) / fs->block_size;
 
@@ -1995,7 +2056,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		goto fail;
 	}
 
-	// the table has to end inside the volume
 	if ((uint64_t)fs->first_data_block + 1 + gdt_blocks > sb->blocks_count) {
 		goto fail;
 	}
@@ -2034,9 +2094,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 		goto fail;
 	}
 
-	// the mounted namespace gets its own root inode pointing at EXT2_ROOT_INO,
-	// so resolution inside the mount starts from the filesystem root rather
-	// than from the mountpoint
 	inode_t* root_node = registry_inode_alloc(INODE_DIR);
 	if (!root_node) {
 		goto fail;
@@ -2052,8 +2109,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 	root_inode->inum = EXT2_ROOT_INO;
 	root_node->impl = root_inode;
 
-	// only for finish()'s benefit: mount_attach takes its own reference on the
-	// root inode, so this needs none of its own
 	fs->root_node = root_node;
 
 	if (mount_attach(mountpoint, &ext2_ops, fs, root_node) != 0) {
@@ -2067,9 +2122,6 @@ int ext2_mount(const char* mountp, const char* blkdev) {
 	root_inode->next = fs->inode_list;
 	fs->inode_list = root_inode;
 
-	// mount_attach took its own reference, so hand back the one
-	// registry_inode_alloc started with. the mount now holds the only one, and
-	// mount_detach will drop it through inode_unref
 	inode_unref(root_node);
 
 	if (!fs->read_only) {

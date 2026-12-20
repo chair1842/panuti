@@ -123,6 +123,8 @@ static uint8_t ahci_irq_vector;
 
 static int next_sata_disk;
 
+static volatile uint32_t* ahci_hba;
+
 static inline uint32_t hba_read(volatile uint32_t* hba, uint32_t offset) {
 	return hba[offset / 4];
 }
@@ -146,10 +148,24 @@ static bool ahci_timed_out(uint32_t deadline) {
 static void ahci_irq_handler(registers_t* regs) {
 	(void)regs;
 
+	if (!ahci_hba) {
+		return;
+	}
+
+	uint32_t pending = hba_read(ahci_hba, AHCI_IS);
+	if (pending == 0) {
+		return;
+	}
+
 	bool woke = false;
 
-	for (unsigned i = 0; i < AHCI_MAX_PORTS; i++) {
+	for (unsigned i = 0; i < AHCI_MAX_PORTS && pending; i++) {
+		if (!(pending & (1u << i))) {
+			continue;
+		}
+
 		ahci_port_t* port = ahci_ports[i];
+		pending &= ~(1u << i);
 
 		if (!port) {
 			continue;
@@ -321,6 +337,7 @@ static int ahci_pci_setup(volatile uint32_t** out_hba, uint8_t* out_irq) {
 	}
 
 	*out_hba = (volatile uint32_t*)(uintptr_t)AHCI_MAP_BASE;
+	ahci_hba = *out_hba;
 	if (out_irq) {
 		*out_irq = dev.irq_line;
 	}

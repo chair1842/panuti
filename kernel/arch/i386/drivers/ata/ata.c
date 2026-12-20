@@ -484,12 +484,6 @@ static int ata_rw(ide_drive_t* drv, uint64_t lba, void* buf, size_t count, bool 
 		done += chunk;
 	}
 
-	// one flush for the lot rather than per chunk. the block layer has no
-	// sync or close hook to batch this on, so correctness wins over speed
-	if (rc == BLOCK_OK && write && drv->volatile_write_cache) {
-		rc = ata_flush_cache(drv);
-	}
-
 	ide_channel_release(ch);
 	return rc;
 }
@@ -499,7 +493,6 @@ static int ata_read(void* impl, uint64_t block, void* buf, size_t count) {
 }
 
 static int ata_write(void* impl, uint64_t block, const void* buf, size_t count) {
-	// the signature says const, the wire does not care
 	return ata_rw((ide_drive_t*)impl, block, (void*)buf, count, true);
 }
 
@@ -507,10 +500,25 @@ static uint64_t ata_count(void* impl) {
 	return ((ide_drive_t*)impl)->block_count;
 }
 
+static int ata_flush(void* impl) {
+	ide_drive_t* drv = (ide_drive_t*)impl;
+
+	if (!drv->has_flush) {
+		return BLOCK_OK;
+	}
+
+	ide_channel_acquire(drv->channel);
+	int rc = ata_flush_cache(drv);
+	ide_channel_release(drv->channel);
+
+	return rc;
+}
+
 static const block_ops_t ata_ops = {
 	.read = ata_read,
 	.write = ata_write,
 	.count = ata_count,
+	.flush = ata_flush,
 };
 
 static int next_disk_number = 0;
@@ -519,8 +527,13 @@ static void ata_attach(ide_drive_t* drv) {
 	uint16_t words[256];
 
 	if (ide_identify(drv, words) != 0) {
-		klog(KLOG_WARN, "ata: IDENTIFY failed, skipping 0x%x %s\n", drv->channel->io_base,
-			 drv->index ? "slave" : "master");
+		klog(
+			KLOG_WARN,
+			"ata: IDENTIFY failed, skipping 0x%x %s\n",
+			drv->channel->io_base,
+			drv->index ? "slave" : "master"
+		);
+		
 		return;
 	}
 

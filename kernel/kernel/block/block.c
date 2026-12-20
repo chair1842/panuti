@@ -25,6 +25,15 @@ static int block_read_op(void* impl, void* buf, size_t len) {
 	size_t num_blocks = (size_t)(last_block - first_block + 1);
 	size_t buf_off = (size_t)(bh->offset % bs);
 
+	if (buf_off == 0 && (len % bs) == 0) {
+		if (dev->ops->read(dev->impl, first_block, buf, num_blocks) != 0) {
+			return 0;
+		}
+
+		bh->offset += len;
+		return (int)len;
+	}
+
 	void* tmp = kmalloc(num_blocks * bs, 1);
 	if (!tmp) return 0;
 
@@ -59,6 +68,15 @@ static int block_write_op(void* impl, const void* buf, size_t len) {
 
 	if (first_block + num_blocks > dev->block_count) {
 		return BLOCK_ERR_INVAL;
+	}
+
+	if (buf_off == 0 && (copy_len % bs) == 0) {
+		if (dev->ops->write(dev->impl, first_block, buf, num_blocks) != 0) {
+			return 0;
+		}
+
+		bh->offset += len;
+		return (int)len;
 	}
 
 	void* tmp = kmalloc(num_blocks * bs, 1);

@@ -111,6 +111,7 @@ typedef struct __attribute__((packed)) ext2_group_desc {
 typedef struct {
 	uint32_t num;
 	ext2_inode_hdr_t hdr;
+	bool dirty;
 } ext2_inode_cache_slot_t;
 
 typedef struct {
@@ -146,17 +147,15 @@ typedef struct ext2 {
 	bool superblock_dirty;
 	bool gdt_dirty;
 
-	// one data block, held across readdir calls so a directory scan does not
-	// reallocate per entry. cached_dir_block says which logical block of
-	// cached_dir_inode it holds, biased so 0 can mean "nothing loaded"
 	uint8_t* dir_buf;
 	uint32_t cached_dir_inode;
 	uint32_t cached_dir_block;
 	uint64_t cached_dir_size;
-	uint32_t cached_dir_blocks[15]; // the inode's block array, already unpacked
+	uint32_t cached_dir_blocks[15];
 
 	ext2_inode_cache_slot_t inode_cache[EXT2_INODE_CACHE_SLOTS];
 	uint32_t inode_cache_next;
+	bool inode_cache_dirty;
 
 	uint32_t cached_indirect_block;
 	uint8_t* cached_indirect_buf;
@@ -167,13 +166,8 @@ typedef struct ext2 {
 	uint32_t block_alloc_hint;
 	uint32_t inode_alloc_hint;
 
-	// the inode handed to mount_attach as the mounted namespace root. kept so
-	// finish() can release the ext2_inode_t hanging off it
 	struct inode* root_node;
 
-	// every ext2_inode_t ever handed out, so finish() can free them all. a
-	// looked-up inode that is later unlinked has its dirent detached and is no
-	// longer reachable from the cached tree, so the tree alone is not enough
 	struct ext2_inode* inode_list;
 
 	uint32_t* pending_free;

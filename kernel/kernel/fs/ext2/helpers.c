@@ -53,14 +53,27 @@ uint64_t ext2_inode_size(ext2_t* fs, const ext2_inode_hdr_t* hdr) {
 	return hdr->size;
 }
 
+static int ext2_inode_writeback(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* hdr) {
+	uint32_t table_block = 0;
+	uint32_t byte_off = 0;
+
+	if (ext2_inode_locate(fs, inum, &table_block, &byte_off) != 0) {
+		return BLOCK_ERR_INVAL;
+	}
+
+	uint64_t offset = (uint64_t)table_block * fs->block_size + byte_off;
+	if (offset > UINT64_MAX - sizeof(ext2_inode_hdr_t)) {
+		return BLOCK_ERR_INVAL;
+	}
+
+	return block_write_bytes(fs->block_device, offset, sizeof(ext2_inode_hdr_t), hdr);
+}
+
 int ext2_read_inode(ext2_t* fs, uint32_t inum, ext2_inode_hdr_t* out) {
 	if (inum == 0 || inum > fs->superblock->inodes_count) {
 		return -1;
 	}
 
-	// A directory scan names a long run of neighbouring inodes, and lookup asks
-	// for the same ones again and again, so a handful of slots removes most of
-	// those reads. Safe to keep for the whole mount: nothing here is writable.
 	for (uint32_t i = 0; i < EXT2_INODE_CACHE_SLOTS; i++) {
 		if (fs->inode_cache[i].num == inum) {
 			memcpy(out, &fs->inode_cache[i].hdr, sizeof(*out));
@@ -83,8 +96,17 @@ int ext2_read_inode(ext2_t* fs, uint32_t inum, ext2_inode_hdr_t* out) {
 
 	ext2_inode_cache_slot_t* slot = &fs->inode_cache[fs->inode_cache_next];
 
+	if (slot->num != 0 && slot->dirty) {
+		if (ext2_inode_writeback(fs, slot->num, &slot->hdr) != BLOCK_OK) {
+			return -1;
+		}
+		
+		slot->dirty = false;
+	}
+
 	fs->inode_cache_next = (fs->inode_cache_next + 1) % EXT2_INODE_CACHE_SLOTS;
-	slot->num = 0; // only becomes a hit once the read below actually succeeds
+	slot->num = 0;
+	slot->dirty = false;
 
 	if (block_read_bytes(fs->block_device, offset, sizeof(ext2_inode_hdr_t), &slot->hdr) != BLOCK_OK) {
 		return -1;
@@ -100,15 +122,69 @@ void ext2_inode_cache_store(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* h
 	for (uint32_t i = 0; i < EXT2_INODE_CACHE_SLOTS; i++) {
 		if (fs->inode_cache[i].num == inum) {
 			memcpy(&fs->inode_cache[i].hdr, hdr, sizeof(*hdr));
+			fs->inode_cache[i].dirty = false;
 			return;
 		}
 	}
 
 	ext2_inode_cache_slot_t* slot = &fs->inode_cache[fs->inode_cache_next];
 
+	if (slot->num != 0 && slot->dirty) {
+		(void)ext2_inode_writeback(fs, slot->num, &slot->hdr);
+	}
+
 	fs->inode_cache_next = (fs->inode_cache_next + 1) % EXT2_INODE_CACHE_SLOTS;
 	memcpy(&slot->hdr, hdr, sizeof(*hdr));
 	slot->num = inum;
+	slot->dirty = false;
+}
+
+int ext2_inode_cache_dirty(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* hdr) {
+	for (uint32_t i = 0; i < EXT2_INODE_CACHE_SLOTS; i++) {
+		if (fs->inode_cache[i].num == inum) {
+			memcpy(&fs->inode_cache[i].hdr, hdr, sizeof(*hdr));
+			fs->inode_cache[i].dirty = true;
+			fs->inode_cache_dirty = true;
+			return 0;
+		}
+	}
+
+	ext2_inode_cache_slot_t* slot = &fs->inode_cache[fs->inode_cache_next];
+
+	if (slot->num != 0 && slot->dirty) {
+		if (ext2_inode_writeback(fs, slot->num, &slot->hdr) != BLOCK_OK) {
+			return -1;
+		}
+	}
+
+	fs->inode_cache_next = (fs->inode_cache_next + 1) % EXT2_INODE_CACHE_SLOTS;
+	memcpy(&slot->hdr, hdr, sizeof(*hdr));
+	slot->num = inum;
+	slot->dirty = true;
+	fs->inode_cache_dirty = true;
+	return 0;
+}
+
+int ext2_inode_cache_flush(ext2_t* fs) {
+	if (!fs || !fs->inode_cache_dirty) {
+		return BLOCK_OK;
+	}
+
+	for (uint32_t i = 0; i < EXT2_INODE_CACHE_SLOTS; i++) {
+		ext2_inode_cache_slot_t* slot = &fs->inode_cache[i];
+		if (slot->num == 0 || !slot->dirty) {
+			continue;
+		}
+
+		if (ext2_inode_writeback(fs, slot->num, &slot->hdr) != BLOCK_OK) {
+			return BLOCK_ERR_IO;
+		}
+
+		slot->dirty = false;
+	}
+
+	fs->inode_cache_dirty = false;
+	return BLOCK_OK;
 }
 
 int ext2_inode_locate(ext2_t* fs, uint32_t inum, uint32_t* table_block, uint32_t* byte_off) {
@@ -156,7 +232,6 @@ int ext2_write_inode(ext2_t* fs, uint32_t inum, const ext2_inode_hdr_t* hdr) {
 
 	if (rc == BLOCK_OK) {
 		ext2_inode_cache_store(fs, inum, hdr);
-		ext2_pending_free_flush(fs);
 	}
 
 	return rc;
